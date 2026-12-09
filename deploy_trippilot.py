@@ -1,4 +1,4 @@
-﻿"""
+"""
 Deploy TripPilotStack using the CDK deploy role.
 Run: python deploy_trippilot.py
 """
@@ -9,9 +9,7 @@ ACCOUNT        = "779252723544"
 DEPLOY_ROLE    = f"arn:aws:iam::{ACCOUNT}:role/cdk-hnb659fds-deploy-role-{ACCOUNT}-{REGION}"
 EXEC_ROLE      = f"arn:aws:iam::{ACCOUNT}:role/cdk-hnb659fds-cfn-exec-role-{ACCOUNT}-{REGION}"
 CDK_BUCKET     = f"cdk-hnb659fds-assets-{ACCOUNT}-{REGION}"
-ASSETS_BUCKET  = f"workshop-fv-assets-{ACCOUNT}-{REGION}"
 TEMPLATE_LOCAL = r"C:\Users\Sehmus\Desktop\aws-hackathon\future-vision-setup\TripPilotStack.json"
-TEMPLATE_S3    = f"https://{ASSETS_BUCKET}.s3.{REGION}.amazonaws.com/templates/TripPilotStack.json"
 STACK_NAME     = "TripPilotStack"
 
 base_env = {**os.environ, "AWS_PROFILE": "aws-hackathon", "AWS_DEFAULT_REGION": REGION}
@@ -40,11 +38,9 @@ env.pop("AWS_PROFILE", None)
 ident = run(["aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text"], env=env)
 print(f"   Identity: {ident}")
 
-# 2. Upload template using PARTICIPANT role (has s3:PutObject on workshop-* buckets)
-print(">> Uploading template (using participant role)...")
-run(["aws", "s3", "cp", TEMPLATE_LOCAL,
-     f"s3://{ASSETS_BUCKET}/templates/TripPilotStack.json"])
-print("   Uploaded.")
+# 2. The template is small (< 51,200 bytes), so it goes inline with --template-body.
+#    The deploy role cannot read the workshop assets bucket, so --template-url fails.
+TEMPLATE_BODY = "file://" + TEMPLATE_LOCAL.replace("\\", "/")
 
 # 3. Check existing stack
 print(">> Checking stack...")
@@ -52,11 +48,12 @@ status_out = run(["aws", "cloudformation", "describe-stacks",
                   "--stack-name", STACK_NAME, "--region", REGION,
                   "--query", "Stacks[0].StackStatus", "--output", "text"],
                  env=env, check=False)
-status = status_out if "ValidationError" not in status_out else "NOT_FOUND"
+# A missing stack prints its ValidationError on stderr, leaving stdout empty.
+status = status_out if status_out and "ValidationError" not in status_out else "NOT_FOUND"
 print(f"   Stack status: {status}")
 
-if status in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
-    print("   Stack already complete — nothing to do.")
+if status in ("UPDATE_COMPLETE",):
+    print("   Stack already up to date — nothing to do.")
 elif status in ("NOT_FOUND", "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
     if status == "ROLLBACK_COMPLETE":
         print("   Deleting rolled-back stack first...")
@@ -66,7 +63,7 @@ elif status in ("NOT_FOUND", "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
     print(">> Creating stack...")
     run(["aws", "cloudformation", "create-stack",
          "--stack-name", STACK_NAME,
-         "--template-url", TEMPLATE_S3,
+         "--template-body", TEMPLATE_BODY,
          "--capabilities", "CAPABILITY_IAM", "CAPABILITY_NAMED_IAM",
          "--role-arn", EXEC_ROLE,
          "--region", REGION], env=env)

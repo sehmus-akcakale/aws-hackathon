@@ -1,207 +1,232 @@
-import json
-import uuid
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+"""TripPilot tools Lambda, called by the AgentCore Gateway (MCP) with the tool name in the client context.
+
+Domain rules live in trippilot_core; this file wires them to AWS and to the tool names.
+AWS clients are created lazily so the module imports without credentials (unit tests).
+"""
+import os
+from datetime import datetime, timezone
+
 import boto3
-REGION = "us-west-2"
-ddb = boto3.resource("dynamodb", region_name=REGION)
-ssm = boto3.client("ssm", region_name=REGION)
-kb = boto3.client("bedrock-agent-runtime", region_name=REGION)
-def _p(n): return ssm.get_parameter(Name=n)["Parameter"]["Value"]
-FLIGHTS = ddb.Table(_p("/app/workshop/trippilot/flights-table"))
-HOTELS = ddb.Table(_p("/app/workshop/trippilot/hotels-table"))
-TRAVELERS = ddb.Table(_p("/app/workshop/trippilot/travelers-table"))
-BOOKINGS = ddb.Table(_p("/app/workshop/trippilot/bookings-table"))
-KB_ID = _p("/app/workshop/trippilot/knowledge-base-id")
-# Indicative USD value of one unit of each currency, for the workshop only (not live rates).
-USD_PER = {"USD": 1.0, "AED": 0.2723, "SAR": 0.2667, "QAR": 0.2747, "GBP": 1.27, "EUR": 1.08,
-           "SGD": 0.74, "INR": 0.012, "EGP": 0.0205, "TRY": 0.031}
+
+from trippilot_core import bookings, optimizer, refunds
+from trippilot_core.approvals import ApprovalError
+from trippilot_core.bookings import BookingError
+from trippilot_core.money import FX_NOTE, UnsupportedCurrency, convert, num
+from trippilot_core.pricing import day, operates_on, price_flight, price_hotel
+from trippilot_core.repo import DynamoRepo, plain
+
+REGION = os.environ.get("AWS_REGION", "us-west-2")
+PREFIX = "/app/workshop/trippilot/"
+_state = {}
+
+
+def _ssm():
+    if "ssm" not in _state:
+        _state["ssm"] = boto3.client("ssm", region_name=REGION)
+    return _state["ssm"]
+
+
+def _param(name, default=None):
+    try:
+        return _ssm().get_parameter(Name=PREFIX + name)["Parameter"]["Value"]
+    except _ssm().exceptions.ParameterNotFound:
+        if default is None:
+            raise
+        return default
+
+
+def repo():
+    if "repo" not in _state:
+        names = {k: _param(f"{k}-table") for k in ("flights", "hotels", "travelers", "bookings")}
+        names["approvals"] = _param("approvals-table", "workshop-trippilot-approvals")
+        _state["repo"] = DynamoRepo(boto3.resource("dynamodb", region_name=REGION), names)
+    return _state["repo"]
+
+
+def signing_key():
+    if "key" not in _state:
+        _state["key"] = _param("approval-signing-key")
+    return _state["key"]
+
+
 def handler(event, context):
     # The Gateway passes "<target>___<tool>" in the client context; strip the target prefix.
     raw = context.client_context.custom["bedrockAgentCoreToolName"]
     tool = raw.split("___")[-1] if "___" in raw else raw.split("__")[-1]
-    return _plain(TOOLS[tool](**event))
-def _plain(v):
-    """DynamoDB returns Decimal; turn it back into plain JSON numbers."""
-    if isinstance(v, Decimal):
-        return int(v) if v == v.to_integral_value() else float(v)
-    if isinstance(v, dict):
-        return {k: _plain(x) for k, x in v.items()}
-    if isinstance(v, list):
-        return [_plain(x) for x in v]
-    return v
-def _ddb(v):
-    """Plain values to DynamoDB-safe values (floats become Decimal)."""
-    return json.loads(json.dumps(v), parse_float=Decimal)
-def _scan(table):
-    items, kw = [], {}
-    while True:
-        page = table.scan(**kw)
-        items += page.get("Items", [])
-        if "LastEvaluatedKey" not in page:
-            return items
-        kw["ExclusiveStartKey"] = page["LastEvaluatedKey"]
-def _day(s):
-    return date.fromisoformat(str(s)[:10])
-def _usd(amount, currency):
-    return float(amount) * USD_PER.get(str(currency).upper(), 1.0)
+    return call(tool, event or {})
+
+
+def call(tool, args):
+    fn = TOOLS.get(tool)
+    if not fn:
+        return {"error": f"unknown tool {tool}", "code": "UNKNOWN_TOOL"}
+    try:
+        return plain(fn(**args))
+    except (BookingError, ApprovalError) as e:
+        return e.as_dict()
+    except (UnsupportedCurrency, ValueError, TypeError) as e:
+        return {"error": str(e), "code": "BAD_REQUEST"}
+
+
+# ---- existing workshop tools -------------------------------------------------------------------------
+
 def convert_currency(amount, from_currency, to_currency):
-    f, t = str(from_currency).upper(), str(to_currency).upper()
-    if f not in USD_PER or t not in USD_PER:
-        return {"error": f"unsupported currency; supported: {', '.join(sorted(USD_PER))}"}
-    return {"amount": round(float(amount) * USD_PER[f] / USD_PER[t], 2), "currency": t,
-            "indicative": True}
+    return {"amount": num(convert(amount, from_currency, to_currency)), "currency": str(to_currency).upper(),
+            "indicative": True, "note": FX_NOTE}
+
+
 def search_flights(origin, destination, date, cabin="economy", passengers=1):
-    d, cabin, pax = _day(date), str(cabin).lower(), int(passengers)
+    d, cabin, pax = day(date), str(cabin).lower(), int(passengers)
     out = []
-    for f in _scan(FLIGHTS):
+    for f in repo().all_flights():
         if f["origin"] != str(origin).upper() or f["destination"] != str(destination).upper():
             continue
-        if str(d.isoweekday()) not in str(f.get("days", "1234567")):
+        if not operates_on(f, d) or cabin not in (f.get("cabins") or {}):
             continue
-        c = f.get("cabins", {}).get(cabin)
-        if not c:
-            continue
-        out.append({"flight_id": f["flight_id"], "airline": f["airline"], "flight_number": f["flight_number"],
-                    "date": d.isoformat(), "depart": f["depart_time"], "arrive": f["arrive_time"],
-                    "arrive_next_day": int(f.get("arrive_day_offset", 0)) > 0,
-                    "duration_min": f["duration_min"], "stops": f.get("stops", 0), "cabin": cabin,
-                    "fare_per_person": c["fare"], "total": float(c["fare"]) * pax, "currency": f["currency"],
-                    "refundable": bool(c.get("refundable", False)), "change_fee": c.get("change_fee", 0),
-                    "baggage_kg": f.get("baggage_kg", {}).get(cabin),
-                    "available": int(c.get("seats", 0)) >= pax})
-    out.sort(key=lambda x: (not x["available"], _usd(x["total"], x["currency"])))
+        p = price_flight(f, d, cabin, pax, f["currency"])
+        out.append({"flight_id": p["flight_id"], "airline": p["airline"], "flight_number": p["flight_number"],
+                    "date": p["date"], "depart": p["depart"], "arrive": p["arrive"],
+                    "arrive_next_day": p["arrival_date"] != p["date"], "duration_min": p["duration_min"],
+                    "stops": p["stops"], "cabin": cabin, "fare_per_person": num(f["cabins"][cabin]["fare"]),
+                    "total": p["price"], "currency": p["currency"], "refundable": p["refundable"],
+                    "change_fee": p["change_fee"], "baggage_kg": p["baggage_kg"], "seats_left": p["seats_left"],
+                    "available": p["available"]})
+    out.sort(key=lambda x: (not x["available"], float(convert(x["total"], x["currency"], "USD"))))
     return {"origin": str(origin).upper(), "destination": str(destination).upper(), "date": d.isoformat(),
             "options": out[:6]}
+
+
 def search_hotels(city_code, check_in, check_out, guests=1, max_nightly_rate=0, currency=""):
-    ci, co = _day(check_in), _day(check_out)
-    nights = (co - ci).days
-    if nights <= 0:
-        return {"error": "check_out must be after check_in"}
+    if (day(check_out) - day(check_in)).days <= 0:
+        return {"error": "check_out must be after check_in", "code": "BAD_DATES"}
     out = []
-    for h in _scan(HOTELS):
+    for h in repo().all_hotels():
         if h["city_code"] != str(city_code).upper():
             continue
-        rate = float(h["nightly_rate"])
         if float(max_nightly_rate or 0) > 0:
-            cap_cur = str(currency or h["currency"]).upper()
-            if _usd(rate, h["currency"]) > _usd(max_nightly_rate, cap_cur):
+            cap_ccy = str(currency or h["currency"]).upper()
+            if convert(h["nightly_rate"], h["currency"], "USD") > convert(max_nightly_rate, cap_ccy, "USD"):
                 continue
-        fcd = int(h.get("free_cancel_days", 0))
-        out.append({"hotel_id": h["hotel_id"], "name": h["name"], "city": h.get("city"),
-                    "area": h.get("area"), "stars": h.get("stars"), "nightly_rate": rate,
-                    "nights": nights, "total": round(rate * nights, 2), "currency": h["currency"],
-                    "refundable": fcd > 0,
-                    "free_cancellation_until": (ci - timedelta(days=fcd)).isoformat() if fcd else None,
-                    "breakfast_included": bool(h.get("breakfast_included", False)),
-                    "amenities": h.get("amenities", []), "available": int(h.get("rooms_available", 0)) > 0})
-    out.sort(key=lambda x: (not x["available"], _usd(x["total"], x["currency"])))
-    return {"city_code": str(city_code).upper(), "check_in": ci.isoformat(), "check_out": co.isoformat(),
-            "guests": int(guests), "options": out[:6]}
+        p = price_hotel(h, check_in, check_out, h["currency"])
+        out.append({k: p[k] for k in ("hotel_id", "name", "city", "area", "stars", "nightly_rate", "nights",
+                                      "currency", "free_cancellation_until", "breakfast_included", "available")}
+                   | {"total": p["price"], "refundable": p["free_cancel_days"] > 0,
+                      "amenities": h.get("amenities", [])})
+    out.sort(key=lambda x: (not x["available"], float(convert(x["total"], x["currency"], "USD"))))
+    return {"city_code": str(city_code).upper(), "check_in": day(check_in).isoformat(),
+            "check_out": day(check_out).isoformat(), "guests": int(guests), "options": out[:6]}
+
+
 def get_traveler_profile(traveler_id):
-    item = TRAVELERS.get_item(Key={"traveler_id": str(traveler_id)}).get("Item")
-    return item or {"error": f"traveler {traveler_id} not found"}
-def _to(amount, currency, target):
-    return round(_usd(amount, currency) / USD_PER.get(str(target).upper(), 1.0), 2)
+    return repo().traveler(str(traveler_id)) or {"error": f"traveler {traveler_id} not found",
+                                                  "code": "TRAVELER_NOT_FOUND"}
+
+
 def hold_booking(traveler_id, flight_id="", flight_date="", cabin="economy", hotel_id="", check_in="",
-                 check_out=""):
-    traveler = TRAVELERS.get_item(Key={"traveler_id": str(traveler_id)}).get("Item")
-    if not traveler:
-        return {"error": f"traveler {traveler_id} not found"}
-    if not flight_id and not hotel_id:
-        return {"error": "give a flight_id, a hotel_id, or both"}
-    pay_cur = traveler.get("preferred_currency", "USD")
-    items, flags, total = [], [], 0.0
-    if flight_id:
-        f = FLIGHTS.get_item(Key={"flight_id": flight_id}).get("Item")
-        if not f:
-            return {"error": f"flight {flight_id} not found"}
-        d, cabin = _day(flight_date), str(cabin).lower()
-        if str(d.isoweekday()) not in str(f.get("days", "1234567")):
-            return {"error": f"{flight_id} does not operate on {d.isoformat()}"}
-        c = f.get("cabins", {}).get(cabin)
-        if not c or int(c.get("seats", 0)) < 1:
-            return {"error": f"no {cabin} seats on {flight_id}"}
-        policy = traveler.get("cabin_policy", "economy")
-        if cabin != "economy" and not (policy == "business_over_6h" and int(f["duration_min"]) > 360):
-            flags.append(f"{cabin} on {flight_id} is outside the travel policy and needs manager approval")
-        total += _to(c["fare"], f["currency"], pay_cur)
-        items.append({"type": "flight", "flight_id": flight_id, "date": d.isoformat(), "cabin": cabin,
-                      "price": float(c["fare"]), "currency": f["currency"],
-                      "refundable": bool(c.get("refundable", False)), "change_fee": c.get("change_fee", 0)})
-    if hotel_id:
-        h = HOTELS.get_item(Key={"hotel_id": hotel_id}).get("Item")
-        if not h:
-            return {"error": f"hotel {hotel_id} not found"}
-        ci, co = _day(check_in), _day(check_out)
-        nights = (co - ci).days
-        if nights <= 0:
-            return {"error": "check_out must be after check_in"}
-        if int(h.get("rooms_available", 0)) < 1:
-            return {"error": f"no rooms available at {hotel_id}"}
-        cap = float(traveler.get("hotel_cap_per_night", 0))
-        nightly = _to(h["nightly_rate"], h["currency"], pay_cur)
-        if cap and nightly > cap:
-            flags.append(f"{hotel_id} at {nightly} {pay_cur} a night is above the {cap} {pay_cur} cap")
-        fcd = int(h.get("free_cancel_days", 0))
-        total += round(nightly * nights, 2)
-        items.append({"type": "hotel", "hotel_id": hotel_id, "check_in": ci.isoformat(),
-                      "check_out": co.isoformat(), "nights": nights,
-                      "price": round(float(h["nightly_rate"]) * nights, 2), "currency": h["currency"],
-                      "free_cancellation_until": (ci - timedelta(days=fcd)).isoformat() if fcd else None})
-    now = datetime.now(timezone.utc)
-    booking = {"booking_id": "BK-" + uuid.uuid4().hex[:8].upper(), "traveler_id": str(traveler_id),
-               "status": "HELD", "items": items, "total": round(total, 2), "currency": pay_cur,
-               "policy_flags": flags, "created_at": now.isoformat(timespec="seconds"),
-               "hold_expires_at": (now + timedelta(hours=24)).isoformat(timespec="seconds")}
-    BOOKINGS.put_item(Item=_ddb(booking))
-    return booking
+                 check_out="", passengers=1, budget=0, budget_currency=""):
+    return bookings.hold(repo(), traveler_id, flight_id, flight_date, cabin, hotel_id, check_in, check_out,
+                         passengers, budget, budget_currency)
+
+
 def get_booking(booking_id):
-    item = BOOKINGS.get_item(Key={"booking_id": str(booking_id)}).get("Item")
-    return item or {"error": f"booking {booking_id} not found"}
-def _set_status(booking_id, status):
-    BOOKINGS.update_item(Key={"booking_id": booking_id}, UpdateExpression="SET #s=:s",
-                         ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": status})
-def confirm_booking(booking_id):
-    b = BOOKINGS.get_item(Key={"booking_id": str(booking_id)}).get("Item")
+    b = repo().booking(str(booking_id))
+    return b or {"error": f"booking {booking_id} not found", "code": "BOOKING_NOT_FOUND"}
+
+
+def confirm_booking(booking_id, approval_id=""):
+    return bookings.confirm(repo(), booking_id, approval_id, signing_key())
+
+
+def cancel_booking(booking_id, approval_id=""):
+    return bookings.cancel(repo(), booking_id, approval_id, signing_key())
+
+
+# ---- new tools --------------------------------------------------------------------------------------
+
+def optimize_itinerary(traveler_id, destination, date, check_out, origin="", city_code="", check_in="",
+                       cabin="economy", passengers=1, budget=0, budget_currency="", area=""):
+    traveler = repo().traveler(str(traveler_id))
+    if not traveler:
+        return {"error": f"traveler {traveler_id} not found", "code": "TRAVELER_NOT_FOUND"}
+    return optimizer.optimize(traveler, repo().all_flights(), repo().all_hotels(), destination=destination,
+                              travel_date=date, check_out=check_out, origin=origin, city_code=city_code,
+                              check_in=check_in or None, cabin=cabin, passengers=passengers, budget=budget,
+                              budget_currency=budget_currency, area=area)
+
+
+def preview_refund(booking_id, as_of="", reason="traveler"):
+    b = repo().booking(str(booking_id))
     if not b:
-        return {"error": f"booking {booking_id} not found"}
-    if b["status"] != "HELD":
-        return {"error": f"booking {booking_id} is {b['status']}, not HELD"}
-    if datetime.fromisoformat(b["hold_expires_at"]) < datetime.now(timezone.utc):
-        _set_status(b["booking_id"], "EXPIRED")
-        return {"error": f"the hold on {booking_id} expired; search and hold again"}
-    _set_status(b["booking_id"], "CONFIRMED")
-    return {"booking_id": b["booking_id"], "status": "CONFIRMED", "total": b["total"],
-            "currency": b["currency"], "policy_flags": b.get("policy_flags", [])}
-def cancel_booking(booking_id):
-    b = BOOKINGS.get_item(Key={"booking_id": str(booking_id)}).get("Item")
-    if not b:
-        return {"error": f"booking {booking_id} not found"}
-    if b["status"] in ("CANCELLED", "EXPIRED"):
-        return {"error": f"booking {booking_id} is already {b['status']}"}
-    refunds, today = [], date.today()
-    for it in b.get("items", []):
-        if b["status"] == "HELD":
-            refunds.append({"type": it["type"], "refund": "nothing was charged; the hold is released"})
-        elif it["type"] == "flight":
-            refunds.append({"type": "flight", "refund": float(it["price"]) if it.get("refundable") else 0,
-                            "currency": it["currency"]})
-        else:
-            until = it.get("free_cancellation_until")
-            free = bool(until) and today <= date.fromisoformat(until)
-            refunds.append({"type": "hotel", "refund": float(it["price"]) if free else 0,
-                            "currency": it["currency"]})
-    _set_status(b["booking_id"], "CANCELLED")
-    return {"booking_id": b["booking_id"], "status": "CANCELLED", "refunds": refunds}
+        return {"error": f"booking {booking_id} not found", "code": "BOOKING_NOT_FOUND"}
+    return refunds.preview(b, as_of or datetime.now(timezone.utc).date(), reason)
+
+
+def get_disruption_event(booking_id):
+    return bookings.disruption_view(repo(), booking_id)
+
+
+def execute_rebooking(booking_id, new_flight_id, new_flight_date, approval_id=""):
+    return bookings.rebook(repo(), booking_id, new_flight_id, new_flight_date, approval_id, signing_key())
+
+
+# ---- policy search: Bedrock KB when configured, else keyword search over the policy documents ----------
+
+_STOP = {"the", "and", "for", "what", "when", "with", "are", "can", "does", "how", "about", "from",
+         "this", "that", "will", "have", "has", "who", "which", "into", "any", "you", "your", "our"}
+
+
+def _sections():
+    if "sections" not in _state:
+        s3 = boto3.client("s3", region_name=REGION)
+        account = boto3.client("sts", region_name=REGION).get_caller_identity()["Account"]
+        bucket = _param("kb-bucket", f"workshop-trippilot-kb-{account}-{REGION}")
+        sections = []
+        for obj in s3.list_objects_v2(Bucket=bucket).get("Contents", []):
+            if not obj["Key"].endswith(".md"):
+                continue
+            text = s3.get_object(Bucket=bucket, Key=obj["Key"])["Body"].read().decode("utf-8")
+            title, buf = "", []
+            for line in text.splitlines() + ["# "]:
+                if line.startswith("#"):
+                    if "".join(buf).strip():
+                        sections.append({"text": (title + "\n" + "\n".join(buf)).strip(),
+                                         "source": f"s3://{bucket}/{obj['Key']}"})
+                    title, buf = line.lstrip("# ").strip(), []
+                else:
+                    buf.append(line)
+        _state["sections"] = sections
+    return _state["sections"]
+
+
+def keyword_search(query, sections, k=4):
+    terms = {w for w in "".join(c if c.isalnum() else " " for c in str(query).lower()).split()
+             if len(w) > 2 and w not in _STOP}
+    scored = []
+    for s in sections:
+        low = s["text"].lower()
+        score = sum(low.count(t) for t in terms) + 3 * sum(t in low.split("\n", 1)[0] for t in terms)
+        if score:
+            scored.append((score, s))
+    scored.sort(key=lambda x: -x[0])
+    return {"passages": [{"text": s["text"][:900], "source": s["source"]} for _, s in scored[:k]],
+            "search": "keyword"}
+
+
 def search_travel_policies(query):
-    res = kb.retrieve(knowledgeBaseId=KB_ID, retrievalQuery={"text": str(query)},
+    kb_id = _param("knowledge-base-id", "")
+    if not kb_id:
+        return keyword_search(query, _sections())
+    kb = boto3.client("bedrock-agent-runtime", region_name=REGION)
+    res = kb.retrieve(knowledgeBaseId=kb_id, retrievalQuery={"text": str(query)},
                       retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": 4}})
     return {"passages": [{"text": r["content"]["text"][:900],
                           "source": r.get("location", {}).get("s3Location", {}).get("uri", "")}
-                         for r in res.get("retrievalResults", [])]}
+                         for r in res.get("retrievalResults", [])], "search": "knowledge_base"}
+
+
 TOOLS = {"search_flights": search_flights, "search_hotels": search_hotels,
          "get_traveler_profile": get_traveler_profile, "convert_currency": convert_currency,
-         "hold_booking": hold_booking, "confirm_booking": confirm_booking,
-         "cancel_booking": cancel_booking, "get_booking": get_booking,
-         "search_travel_policies": search_travel_policies}
+         "hold_booking": hold_booking, "confirm_booking": confirm_booking, "cancel_booking": cancel_booking,
+         "get_booking": get_booking, "search_travel_policies": search_travel_policies,
+         "optimize_itinerary": optimize_itinerary, "preview_refund": preview_refund,
+         "get_disruption_event": get_disruption_event, "execute_rebooking": execute_rebooking}

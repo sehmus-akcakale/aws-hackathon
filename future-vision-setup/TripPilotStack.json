@@ -1,136 +1,126 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "TripPilot track resources: DynamoDB tables, S3 bucket, Bedrock Knowledge Base, and SSM parameters",
-  "Parameters": {
-    "AssetsBucketName": {
-      "Type": "String",
-      "Default": "workshop-fv-assets-779252723544-us-west-2"
-    }
-  },
+  "Description": "TripPilot track: KB service role, Bedrock Knowledge Base (S3_VECTORS), data source, and SSM parameters for KB and data source IDs.",
   "Resources": {
-    "FlightsTable": {
-      "Type": "AWS::DynamoDB::Table",
-      "Properties": {
-        "TableName": "workshop-trippilot-flights",
-        "BillingMode": "PAY_PER_REQUEST",
-        "AttributeDefinitions": [{"AttributeName": "flight_id", "AttributeType": "S"}],
-        "KeySchema": [{"AttributeName": "flight_id", "KeyType": "HASH"}]
-      }
-    },
-    "HotelsTable": {
-      "Type": "AWS::DynamoDB::Table",
-      "Properties": {
-        "TableName": "workshop-trippilot-hotels",
-        "BillingMode": "PAY_PER_REQUEST",
-        "AttributeDefinitions": [{"AttributeName": "hotel_id", "AttributeType": "S"}],
-        "KeySchema": [{"AttributeName": "hotel_id", "KeyType": "HASH"}]
-      }
-    },
-    "TravelersTable": {
-      "Type": "AWS::DynamoDB::Table",
-      "Properties": {
-        "TableName": "workshop-trippilot-travelers",
-        "BillingMode": "PAY_PER_REQUEST",
-        "AttributeDefinitions": [{"AttributeName": "traveler_id", "AttributeType": "S"}],
-        "KeySchema": [{"AttributeName": "traveler_id", "KeyType": "HASH"}]
-      }
-    },
-    "BookingsTable": {
-      "Type": "AWS::DynamoDB::Table",
-      "Properties": {
-        "TableName": "workshop-trippilot-bookings",
-        "BillingMode": "PAY_PER_REQUEST",
-        "AttributeDefinitions": [{"AttributeName": "booking_id", "AttributeType": "S"}],
-        "KeySchema": [{"AttributeName": "booking_id", "KeyType": "HASH"}]
-      }
-    },
-    "KbBucket": {
-      "Type": "AWS::S3::Bucket",
-      "Properties": {
-        "BucketName": {"Fn::Sub": "workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}"},
-        "PublicAccessBlockConfiguration": {
-          "BlockPublicAcls": true,
-          "BlockPublicPolicy": true,
-          "IgnorePublicAcls": true,
-          "RestrictPublicBuckets": true
-        }
-      }
-    },
-    "KbRole": {
+    "KbServiceRole": {
       "Type": "AWS::IAM::Role",
       "Properties": {
-        "RoleName": "workshop-trippilot-kb-role",
+        "RoleName": "workshop-trippilot-kb-service-role",
         "PermissionsBoundary": {"Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/workshop-permissions-boundary"},
         "AssumeRolePolicyDocument": {
           "Version": "2012-10-17",
           "Statement": [{
             "Effect": "Allow",
             "Principal": {"Service": "bedrock.amazonaws.com"},
-            "Action": "sts:AssumeRole"
+            "Action": "sts:AssumeRole",
+            "Condition": {
+              "StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}},
+              "ArnLike": {"aws:SourceArn": {"Fn::Sub": "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"}}
+            }
           }]
         },
         "Policies": [{
-          "PolicyName": "kb-s3-access",
+          "PolicyName": "trippilot-kb-access",
           "PolicyDocument": {
             "Version": "2012-10-17",
-            "Statement": [{
-              "Effect": "Allow",
-              "Action": ["s3:GetObject", "s3:ListBucket"],
-              "Resource": [
-                {"Fn::Sub": "arn:aws:s3:::workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}"},
-                {"Fn::Sub": "arn:aws:s3:::workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}/*"}
-              ]
-            }, {
-              "Effect": "Allow",
-              "Action": ["bedrock:InvokeModel"],
-              "Resource": "*"
-            }]
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": ["s3:GetObject", "s3:ListBucket"],
+                "Resource": [
+                  {"Fn::Sub": "arn:aws:s3:::workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}"},
+                  {"Fn::Sub": "arn:aws:s3:::workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}/*"}
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": ["bedrock:InvokeModel"],
+                "Resource": {"Fn::Sub": "arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0"}
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "s3vectors:GetIndex",
+                  "s3vectors:ListVectors",
+                  "s3vectors:GetVectors",
+                  "s3vectors:PutVectors",
+                  "s3vectors:DeleteVectors",
+                  "s3vectors:QueryVectors"
+                ],
+                "Resource": {"Fn::Sub": "arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/workshop-trippilot-vectors-${AWS::AccountId}/index/*"}
+              }
+            ]
           }
         }]
       }
     },
-    "SSMFlightsTable": {
-      "Type": "AWS::SSM::Parameter",
+    "KnowledgeBase": {
+      "Type": "AWS::Bedrock::KnowledgeBase",
+      "DependsOn": "KbServiceRole",
       "Properties": {
-        "Name": "/app/workshop/trippilot/flights-table",
-        "Type": "String",
-        "Value": "workshop-trippilot-flights"
-      },
-      "DependsOn": "FlightsTable"
+        "Name": "workshop-trippilot-kb",
+        "Description": "TripPilot: fare rules, hotel cancellation, travel policy, travel documents, disruption",
+        "RoleArn": {"Fn::GetAtt": ["KbServiceRole", "Arn"]},
+        "KnowledgeBaseConfiguration": {
+          "Type": "VECTOR",
+          "VectorKnowledgeBaseConfiguration": {
+            "EmbeddingModelArn": {"Fn::Sub": "arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0"}
+          }
+        },
+        "StorageConfiguration": {
+          "Type": "S3_VECTORS",
+          "S3VectorsConfiguration": {
+            "IndexArn": {"Fn::Sub": "arn:aws:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/workshop-trippilot-vectors-${AWS::AccountId}/index/workshop-trippilot-index"}
+          }
+        }
+      }
     },
-    "SSMHotelsTable": {
-      "Type": "AWS::SSM::Parameter",
+    "DataSource": {
+      "Type": "AWS::Bedrock::DataSource",
+      "DependsOn": "KnowledgeBase",
       "Properties": {
-        "Name": "/app/workshop/trippilot/hotels-table",
-        "Type": "String",
-        "Value": "workshop-trippilot-hotels"
-      },
-      "DependsOn": "HotelsTable"
+        "KnowledgeBaseId": {"Ref": "KnowledgeBase"},
+        "Name": "trippilot-docs",
+        "DataSourceConfiguration": {
+          "Type": "S3",
+          "S3Configuration": {
+            "BucketArn": {"Fn::Sub": "arn:aws:s3:::workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}"},
+            "InclusionPrefixes": ["docs/"]
+          }
+        },
+        "VectorIngestionConfiguration": {
+          "ChunkingConfiguration": {
+            "ChunkingStrategy": "FIXED_SIZE",
+            "FixedSizeChunkingConfiguration": {
+              "MaxTokens": 300,
+              "OverlapPercentage": 20
+            }
+          }
+        }
+      }
     },
-    "SSMTravelersTable": {
+    "SSMKnowledgeBaseId": {
       "Type": "AWS::SSM::Parameter",
+      "DependsOn": "KnowledgeBase",
       "Properties": {
-        "Name": "/app/workshop/trippilot/travelers-table",
+        "Name": "/app/workshop/trippilot/knowledge-base-id",
         "Type": "String",
-        "Value": "workshop-trippilot-travelers"
-      },
-      "DependsOn": "TravelersTable"
+        "Value": {"Ref": "KnowledgeBase"}
+      }
     },
-    "SSMBookingsTable": {
+    "SSMDataSourceId": {
       "Type": "AWS::SSM::Parameter",
+      "DependsOn": "DataSource",
       "Properties": {
-        "Name": "/app/workshop/trippilot/bookings-table",
+        "Name": "/app/workshop/trippilot/data-source-id",
         "Type": "String",
-        "Value": "workshop-trippilot-bookings"
-      },
-      "DependsOn": "BookingsTable"
+        "Value": {"Fn::GetAtt": ["DataSource", "DataSourceId"]}
+      }
     }
   },
   "Outputs": {
-    "FlightsTableName": {"Value": "workshop-trippilot-flights"},
-    "HotelsTableName": {"Value": "workshop-trippilot-hotels"},
-    "TravelersTableName": {"Value": "workshop-trippilot-travelers"},
-    "BookingsTableName": {"Value": "workshop-trippilot-bookings"},
+    "KnowledgeBaseId": {"Value": {"Ref": "KnowledgeBase"}},
+    "DataSourceId": {"Value": {"Fn::GetAtt": ["DataSource", "DataSourceId"]}},
     "KbBucketName": {"Value": {"Fn::Sub": "workshop-trippilot-kb-${AWS::AccountId}-${AWS::Region}"}}
   }
 }

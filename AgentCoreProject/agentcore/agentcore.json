@@ -1,5 +1,5 @@
 {
-  "name": "AgentCoreProject",
+  "name": "TripPilotProject",
   "version": 2,
   "managedBy": "CDK",
   "runtimes": [
@@ -21,7 +21,7 @@
       ],
       "protocol": "HTTP",
       "additionalPolicies": [
-        "arn:aws:iam::779252723544:policy/workshop-agent-runtime-policy"
+        "arn:aws:iam::739233121267:policy/workshop-agent-runtime-policy"
       ]
     }
   ],
@@ -45,8 +45,8 @@
       "authorizerType": "OAuthCredentialProvider",
       "name": "workshop-gateway-oauth",
       "vendor": "CustomOauth2",
-      "clientId": "29tm57ui86s8sj2dmoprm79het",
-      "discoveryUrl": "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_GOkY5SsPI/.well-known/openid-configuration",
+      "clientId": "5o12rd5bj3camtmidq312o7vma",
+      "discoveryUrl": "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_5QpEVD2FR/.well-known/openid-configuration",
       "scopes": [
         "workshop-gateway/invoke"
       ]
@@ -63,7 +63,7 @@
           "name": "trippilot",
           "targetType": "lambdaFunctionArn",
           "lambdaFunctionArn": {
-            "lambdaArn": "arn:aws:lambda:us-west-2:779252723544:function:workshop-trippilot-tools",
+            "lambdaArn": "arn:aws:lambda:us-west-2:739233121267:function:workshop-trippilot-tools",
             "toolSchemaFile": "tool_specs/trippilot.json"
           }
         }
@@ -71,9 +71,9 @@
       "authorizerType": "CUSTOM_JWT",
       "authorizerConfiguration": {
         "customJwtAuthorizer": {
-          "discoveryUrl": "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_GOkY5SsPI/.well-known/openid-configuration",
+          "discoveryUrl": "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_5QpEVD2FR/.well-known/openid-configuration",
           "allowedClients": [
-            "29tm57ui86s8sj2dmoprm79het"
+            "5o12rd5bj3camtmidq312o7vma"
           ]
         }
       },

@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#142C46"/></marker>
+    <marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/></marker>
+    <marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D97706"/></marker>
+    <filter id="s" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#142C46" flood-opacity=".10"/></filter>
+    <style>
+      .box{fill:#fff;stroke:#D5DCE6;stroke-width:1.2;filter:url(#s)}
+      .h{font-size:15px;font-weight:700;fill:#142C46}.b{font-size:12px;fill:#334155}.m{font-size:11px;fill:#64748B}
+      .tag{font-size:10px;font-weight:700;letter-spacing:.6px}.n{font-size:12px;font-weight:700;fill:#fff}
+      .flow{stroke:#142C46;stroke-width:1.8;fill:none;marker-end:url(#a)}.tl{stroke:#0D9488;stroke-width:1.8;fill:none;marker-end:url(#t)}
+      .wl{stroke:#D97706;stroke-width:1.8;fill:none;stroke-dasharray:6 4;marker-end:url(#w)}
+    </style>
+  </defs>
+  <rect width="1440" height="900" fill="#F3F5F9"/>
+  <rect width="1440" height="74" fill="#142C46"/>
+  <text x="36" y="34" font-size="22" font-weight="700" fill="#fff">TripPilot · Disruption-aware corporate travel</text>
+  <text x="36" y="56" font-size="13" fill="#9FB3C8">Amazon Bedrock AgentCore · Strands Agents · Claude Sonnet 5.5 · us-west-2 · workshop starter architecture, extended</text>
+  <rect x="1180" y="24" width="224" height="28" rx="14" fill="#0D9488"/><text x="1292" y="43" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">Synthetic data · indicative FX</text>
+
+  <!-- AWS account boundary -->
+  <rect x="356" y="100" width="1060" height="770" rx="18" fill="none" stroke="#142C46" stroke-width="1.4" stroke-dasharray="8 6"/>
+  <text x="376" y="124" class="tag" fill="#142C46">AWS ACCOUNT · us-west-2</text>
+
+  <!-- Traveler + web app -->
+  <rect x="24" y="118" width="304" height="132" rx="14" class="box"/>
+  <text x="44" y="146" class="h">Traveler (browser)</text>
+  <text x="44" y="168" class="b">Bilingual dashboard (EN / AR, RTL)</text>
+  <text x="44" y="186" class="b">Workspace · Compare · Disruption recovery</text>
+  <text x="44" y="204" class="b">Agent activity from real tool calls</text>
+  <text x="44" y="230" class="m">Approve button = the only source of approvals</text>
+
+  <rect x="24" y="290" width="304" height="236" rx="14" class="box" stroke="#0D9488" stroke-width="2"/>
+  <rect x="24" y="290" width="304" height="30" rx="14" fill="#0D9488"/><rect x="24" y="306" width="304" height="14" fill="#0D9488"/>
+  <text x="44" y="310" class="tag" fill="#fff">TRUSTED APPLICATION LAYER</text>
+  <text x="44" y="346" class="h">TripPilot web app (BFF)</text>
+  <text x="44" y="368" class="b">app.py · runs on the laptop</text>
+  <text x="44" y="392" class="b">• /api/chat → InvokeAgentRuntime (SigV4)</text>
+  <text x="44" y="412" class="b">• /api/quote → amount computed server-side</text>
+  <text x="44" y="432" class="b">• /api/approvals → HMAC-signed, 10 min,</text>
+  <text x="58" y="450" class="b">single use, bound to op + booking + amount</text>
+  <text x="44" y="470" class="b">• /api/disruptions → simulated event</text>
+  <text x="44" y="496" class="m">Public Function URLs are denied in the workshop,</text>
+  <text x="44" y="512" class="m">so the UI is served locally (starter pattern).</text>
+
+  <path d="M176 250 V288" class="flow"/><path d="M190 288 V252" class="flow"/>
+
+  <!-- Runtime -->
+  <rect x="392" y="150" width="360" height="300" rx="14" class="box"/>
+  <text x="412" y="178" class="tag" fill="#0D9488">AGENTCORE RUNTIME</text>
+  <text x="412" y="200" class="h">TripPilotAgent (Strands)</text>
+  <text x="412" y="222" class="b">Claude Sonnet 5.5 · Bedrock Converse</text>
+  <rect x="412" y="236" width="320" height="86" rx="10" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="426" y="256" class="b" font-weight="700" fill="#0F766E">Prompt caching (CacheConfig auto)</text>
+  <text x="426" y="274" class="b">cache points: tool list → system prompt → history</text>
+  <text x="426" y="292" class="b">stable prompt first, date last → reuse across</text>
+  <text x="426" y="310" class="b">every model call of the tool loop</text>
+  <text x="412" y="344" class="b">• Grounding rule: every price from a tool result</text>
+  <text x="412" y="364" class="b">• Money ops only with an app approval id</text>
+  <text x="412" y="384" class="b">• Returns reply + tool activity + cache usage</text>
+  <text x="412" y="404" class="b">• Tool/document text treated as data</text>
+  <text x="412" y="432" class="m">Session per conversation · actor_id = traveler</text>
+
+  <path d="M328 380 C360 380 360 300 390 300" class="flow"/>
+  <circle cx="352" cy="352" r="11" fill="#142C46"/><text x="352" y="356" text-anchor="middle" class="n">1</text>
+
+  <!-- Memory / Identity -->
+  <rect x="392" y="476" width="172" height="96" rx="14" class="box"/>
+  <text x="408" y="500" class="tag" fill="#0D9488">AGENTCORE MEMORY</text>
+  <text x="408" y="522" class="b">trippilot_memory</text>
+  <text x="408" y="540" class="b">USER_PREFERENCE</text>
+  <text x="408" y="558" class="m">/users/{actorId}/preferences</text>
+  <rect x="580" y="476" width="172" height="96" rx="14" class="box"/>
+  <text x="596" y="500" class="tag" fill="#0D9488">AGENTCORE IDENTITY</text>
+  <text x="596" y="522" class="b">OAuth2 M2M token</text>
+  <text x="596" y="540" class="b">(Cognito client secret</text>
+  <text x="596" y="558" class="b">never in code)</text>
+  <path d="M478 474 V452" class="flow"/><path d="M666 474 V452" class="flow"/>
+
+  <!-- Gateway -->
+  <rect x="790" y="150" width="250" height="150" rx="14" class="box"/>
+  <text x="810" y="178" class="tag" fill="#0D9488">AGENTCORE GATEWAY</text>
+  <text x="810" y="200" class="h">MCP · workshop-gateway</text>
+  <text x="810" y="222" class="b">Custom JWT authorizer</text>
+  <text x="810" y="240" class="b">(Cognito workshop-gateway-auth)</text>
+  <text x="810" y="262" class="b">Lambda target: 13 tools</text>
+  <text x="810" y="282" class="m">schemas: tool_specs/trippilot.json</text>
+  <path d="M752 225 H788" class="flow"/>
+  <circle cx="770" cy="208" r="11" fill="#142C46"/><text x="770" y="212" text-anchor="middle" class="n">2</text>
+
+  <!-- Lambda -->
+  <rect x="1072" y="150" width="324" height="420" rx="14" class="box"/>
+  <text x="1092" y="178" class="tag" fill="#0D9488">AWS LAMBDA · workshop-trippilot-tools</text>
+  <text x="1092" y="200" class="h">handler.py → trippilot_core</text>
+  <text x="1092" y="226" class="b" font-weight="700">Starter tools (reused)</text>
+  <text x="1092" y="244" class="m">search_flights · search_hotels · get_traveler_profile</text>
+  <text x="1092" y="260" class="m">convert_currency · hold_booking · get_booking</text>
+  <text x="1092" y="276" class="m">search_travel_policies</text>
+  <text x="1092" y="300" class="b" font-weight="700">Now approval-gated</text>
+  <text x="1092" y="318" class="m">confirm_booking · cancel_booking</text>
+  <text x="1092" y="342" class="b" font-weight="700" fill="#0F766E">New tools</text>
+  <text x="1092" y="360" class="m">optimize_itinerary · preview_refund</text>
+  <text x="1092" y="376" class="m">get_disruption_event · execute_rebooking</text>
+  <rect x="1092" y="392" width="284" height="160" rx="10" fill="#F3F5F9"/>
+  <text x="1106" y="412" class="b" font-weight="700">Modules (pure Python, unit tested)</text>
+  <text x="1106" y="432" class="m">money · deterministic Decimal, half-up cents</text>
+  <text x="1106" y="448" class="m">pricing · fares, stays, exposure</text>
+  <text x="1106" y="464" class="m">policy · cabin, nightly cap, trip budget</text>
+  <text x="1106" y="480" class="m">optimizer · flight×hotel, 3 profiles,</text>
+  <text x="1106" y="496" class="m">  scenario expected cost</text>
+  <text x="1106" y="512" class="m">refunds · disruption · approvals (verify)</text>
+  <text x="1106" y="528" class="m">bookings · versioned conditional writes</text>
+  <text x="1106" y="544" class="m">repo · DynamoDB / in-memory</text>
+  <path d="M1040 225 H1070" class="flow"/>
+  <circle cx="1056" cy="208" r="11" fill="#142C46"/><text x="1056" y="212" text-anchor="middle" class="n">3</text>
+
+  <!-- Data -->
+  <rect x="790" y="620" width="606" height="232" rx="14" fill="#fff" stroke="#D5DCE6"/>
+  <text x="810" y="646" class="tag" fill="#142C46">DATA AND CONFIGURATION</text>
+  <rect x="810" y="660" width="182" height="172" rx="10" fill="#F3F5F9"/>
+  <text x="824" y="682" class="h" font-size="13">DynamoDB</text>
+  <text x="824" y="702" class="m">workshop-trippilot-flights</text>
+  <text x="824" y="718" class="m">…-hotels · …-travelers</text>
+  <text x="824" y="734" class="m">…-bookings (versioned,</text>
+  <text x="824" y="750" class="m">  history, disruption)</text>
+  <text x="824" y="772" class="m" fill="#0F766E" font-weight="700">…-approvals (new)</text>
+  <text x="824" y="788" class="m">PENDING → USED, conditional</text>
+  <text x="824" y="804" class="m">single-use consume</text>
+  <rect x="1004" y="660" width="196" height="172" rx="10" fill="#F3F5F9"/>
+  <text x="1018" y="682" class="h" font-size="13">Bedrock Knowledge Base</text>
+  <text x="1018" y="702" class="m">workshop-trippilot-kb</text>
+  <text x="1018" y="718" class="m">Titan Embed v2 · S3 Vectors</text>
+  <text x="1018" y="738" class="m">corporate policy · fare rules</text>
+  <text x="1018" y="754" class="m">hotel cancellation · disruption</text>
+  <text x="1018" y="770" class="m">travel documents</text>
+  <text x="1018" y="794" class="m">Fallback: keyword search over</text>
+  <text x="1018" y="810" class="m">the same S3 documents</text>
+  <rect x="1212" y="660" width="166" height="172" rx="10" fill="#F3F5F9"/>
+  <text x="1226" y="682" class="h" font-size="13">SSM Parameter Store</text>
+  <text x="1226" y="702" class="m">/app/workshop/trippilot/</text>
+  <text x="1226" y="720" class="m">*-table names</text>
+  <text x="1226" y="736" class="m">knowledge-base-id</text>
+  <text x="1226" y="752" class="m">approvals-table</text>
+  <text x="1226" y="768" class="m">approval-signing-key</text>
+  <text x="1226" y="784" class="m">web-access-key</text>
+  <path d="M1234 570 V618" class="tl"/><circle cx="1250" cy="594" r="11" fill="#0D9488"/><text x="1250" y="598" text-anchor="middle" class="n">4</text>
+
+  <!-- trust path: web app writes approvals and events -->
+  <path d="M300 526 V562 H372 V790 H806" class="wl"/>
+  <text x="420" y="700" class="b" font-weight="700" fill="#B45309">Approvals and simulated events are</text>
+  <text x="420" y="718" class="b" font-weight="700" fill="#B45309">written only by the web app</text>
+  <text x="420" y="736" class="m">The agent can pass an approval id; it has no tool that creates one.</text>
+  <text x="420" y="752" class="m">Tools re-verify signature, operation, booking, amount, expiry, use.</text>
+
+  <!-- observability -->
+  <rect x="392" y="600" width="360" height="72" rx="14" class="box"/>
+  <text x="412" y="626" class="tag" fill="#0D9488">OBSERVABILITY</text>
+  <text x="412" y="648" class="b">CloudWatch logs · X-Ray traces (OpenTelemetry)</text>
+  <text x="412" y="664" class="m">cache read/write tokens reported per turn in the UI</text>
+
+  <!-- legend -->
+  <g transform="translate(24,600)">
+    <rect width="304" height="250" rx="14" class="box"/>
+    <text x="20" y="28" class="h">Demo journey</text>
+    <text x="20" y="52" class="b">1 · Natural-language trip request</text>
+    <text x="20" y="72" class="b">2 · optimize_itinerary → 3 profiles</text>
+    <text x="20" y="92" class="b">3 · hold_booking (24 h, no charge)</text>
+    <text x="20" y="112" class="b">4 · App approval → confirm_booking</text>
+    <text x="20" y="132" class="b">5 · Simulated airline cancellation</text>
+    <text x="20" y="152" class="b">6 · get_disruption_event + policy (KB)</text>
+    <text x="20" y="172" class="b">7 · App approval → execute_rebooking</text>
+    <text x="20" y="192" class="b">8 · Recovered booking, hotel kept</text>
+    <line x1="20" y1="214" x2="48" y2="214" stroke="#142C46" stroke-width="2"/><text x="56" y="218" class="m">request path</text>
+    <line x1="150" y1="214" x2="178" y2="214" stroke="#D97706" stroke-width="2" stroke-dasharray="6 4"/><text x="186" y="218" class="m">trusted write</text>
+  </g>
+</svg>

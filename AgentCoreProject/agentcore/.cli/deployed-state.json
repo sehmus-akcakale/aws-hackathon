@@ -4,13 +4,13 @@
       "resources": {
         "credentials": {
           "workshop-gateway-oauth": {
-            "credentialProviderArn": "arn:aws:bedrock-agentcore:us-west-2:779252723544:token-vault/default/oauth2credentialprovider/AgentCoreProject_default_workshop-gateway-oauth",
-            "clientSecretArn": "arn:aws:secretsmanager:us-west-2:779252723544:secret:bedrock-agentcore-identity!default/oauth2/AgentCoreProject_default_workshop-gateway-oauth-582cdcfc-GhB2F2",
+            "credentialProviderArn": "arn:aws:bedrock-agentcore:us-west-2:739233121267:token-vault/default/oauth2credentialprovider/TripPilotProject_default_workshop-gateway-oauth",
+            "clientSecretArn": "arn:aws:secretsmanager:us-west-2:739233121267:secret:bedrock-agentcore-identity!default/oauth2/TripPilotProject_default_workshop-gateway-oauth-e627e26f-CiifSJ",
             "authorizerType": "OAuthCredentialProvider"
           }
         }
       },
-      "stackArn": "arn:aws:cloudformation:us-west-2:779252723544:stack/AgentCore-AgentCoreProject-default/41aa51e0-f3b4-11f1-954f-0affc92a56af"
+      "stackArn": "arn:aws:cloudformation:us-west-2:739233121267:stack/AgentCore-TripPilotProject-default/ef46a1d0-f3c0-11f1-9586-061a2b5b4133"
     }
   }
 }

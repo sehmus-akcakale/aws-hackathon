@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#142C46"/></marker>
+    <filter id="s" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#142C46" flood-opacity=".12"/></filter>
+    <style>
+      .card{fill:#fff;filter:url(#s)}
+      .t{font-size:15px;font-weight:700;fill:#142C46;text-anchor:middle}
+      .d{font-size:12px;fill:#64748B;text-anchor:middle}
+      .ln{stroke:#142C46;stroke-width:2;fill:none;marker-end:url(#a)}
+      .g{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+  </defs>
+  <rect width="1280" height="720" fill="#F3F5F9"/>
+  <text x="40" y="52" font-size="26" font-weight="700" fill="#142C46">TripPilot</text>
+  <text x="40" y="78" font-size="14" fill="#64748B">AI travel assistant that plans, books and recovers business trips</text>
+
+  <!-- AWS cloud -->
+  <rect x="300" y="110" width="950" height="580" rx="20" fill="none" stroke="#142C46" stroke-width="1.5" stroke-dasharray="8 6"/>
+  <g transform="translate(322,124)"><path d="M8 18 a7 7 0 0 1 2-13 a9 9 0 0 1 17 2 a6 6 0 0 1 1 11 z" fill="#142C46"/></g>
+  <text x="358" y="141" font-size="13" font-weight="700" fill="#142C46">AWS Cloud</text>
+
+  <!-- Traveler -->
+  <g transform="translate(60,250)">
+    <rect width="190" height="150" rx="16" class="card"/>
+    <rect x="65" y="18" width="60" height="60" rx="14" fill="#142C46"/>
+    <circle cx="95" cy="40" r="9" class="g"/><path d="M78 68 q17 -22 34 0" class="g"/>
+    <text x="95" y="104" class="t">Traveler</text>
+    <text x="95" y="124" class="d">Browser · EN / عربي</text>
+  </g>
+  <!-- Web app -->
+  <g transform="translate(60,450)">
+    <rect width="190" height="170" rx="16" class="card"/>
+    <rect x="65" y="18" width="60" height="60" rx="14" fill="#0D9488"/>
+    <rect x="77" y="32" width="36" height="28" rx="4" class="g"/><path d="M77 40 h36" class="g"/>
+    <text x="95" y="104" class="t">Web App</text>
+    <text x="95" y="124" class="d">Dashboard &amp; approvals</text>
+    <rect x="30" y="136" width="130" height="22" rx="11" fill="#FEF3C7"/>
+    <text x="95" y="151" font-size="11" font-weight="700" fill="#B45309" text-anchor="middle">🔒 Only you approve</text>
+  </g>
+  <path d="M155 400 V446" class="ln"/>
+
+  <!-- AI Agent -->
+  <g transform="translate(350,190)">
+    <rect width="220" height="190" rx="16" class="card"/>
+    <rect x="80" y="18" width="60" height="60" rx="14" fill="#01A88D"/>
+    <rect x="93" y="31" width="34" height="34" rx="6" class="g"/><path d="M103 31v-6M117 31v-6M103 71v-6M117 71v-6M93 41h-6M93 55h-6M127 41h6M127 55h6" class="g"/>
+    <text x="110" y="104" class="t">AI Agent</text>
+    <text x="110" y="124" class="d">Amazon Bedrock AgentCore</text>
+    <rect x="40" y="140" width="140" height="26" rx="13" fill="#CCFBF1"/>
+    <text x="110" y="158" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">⚡ Prompt caching</text>
+  </g>
+  <path d="M250 535 C300 535 300 290 346 290" class="ln"/>
+
+  <!-- Claude / Memory / Identity -->
+  <g transform="translate(350,440)">
+    <rect width="220" height="70" rx="14" class="card"/>
+    <rect x="14" y="12" width="46" height="46" rx="11" fill="#01A88D"/>
+    <path d="M37 22 l4 9 9 4 -9 4 -4 9 -4 -9 -9 -4 9 -4z" fill="#fff"/>
+    <text x="74" y="32" font-size="14" font-weight="700" fill="#142C46">Claude model</text>
+    <text x="74" y="50" font-size="12" fill="#64748B">Amazon Bedrock</text>
+  </g>
+  <g transform="translate(350,525)">
+    <rect width="220" height="70" rx="14" class="card"/>
+    <rect x="14" y="12" width="46" height="46" rx="11" fill="#7B61FF"/>
+    <path d="M27 35 a10 10 0 1 1 20 0 a10 10 0 1 1 -20 0 M37 25 v20 M27 35 h20" class="g" stroke-width="2.5"/>
+    <text x="74" y="32" font-size="14" font-weight="700" fill="#142C46">Memory</text>
+    <text x="74" y="50" font-size="12" fill="#64748B">Remembers preferences</text>
+  </g>
+  <g transform="translate(350,610)">
+    <rect width="220" height="70" rx="14" class="card"/>
+    <rect x="14" y="12" width="46" height="46" rx="11" fill="#DD344C"/>
+    <path d="M37 20 l12 5 v9 c0 8 -6 12 -12 14 c-6 -2 -12 -6 -12 -14 v-9z" class="g" stroke-width="2.5"/>
+    <text x="74" y="32" font-size="14" font-weight="700" fill="#142C46">Secure access</text>
+    <text x="74" y="50" font-size="12" fill="#64748B">Identity &amp; tokens</text>
+  </g>
+  <path d="M460 384 V436" class="ln"/>
+
+  <!-- Gateway -->
+  <g transform="translate(620,205)">
+    <rect width="180" height="160" rx="16" class="card"/>
+    <rect x="60" y="18" width="60" height="60" rx="14" fill="#E7157B"/>
+    <path d="M74 36 h32 M74 48 h32 M74 60 h32 M100 30 l6 6 -6 6 M100 54 l6 6 -6 6" class="g"/>
+    <text x="90" y="104" class="t">Tool Gateway</text>
+    <text x="90" y="124" class="d">MCP · secure tool access</text>
+  </g>
+  <path d="M570 285 H616" class="ln"/>
+
+  <!-- Tools -->
+  <g transform="translate(850,190)">
+    <rect width="200" height="190" rx="16" class="card"/>
+    <rect x="70" y="18" width="60" height="60" rx="14" fill="#ED7100"/>
+    <text x="100" y="62" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">λ</text>
+    <text x="100" y="104" class="t">Travel Tools</text>
+    <text x="100" y="124" class="d">AWS Lambda</text>
+    <text x="100" y="148" class="d">Search · Optimize · Book</text>
+    <text x="100" y="166" class="d">Refunds · Rebooking</text>
+  </g>
+  <path d="M800 285 H846" class="ln"/>
+
+  <!-- Data -->
+  <g transform="translate(1080,150)">
+    <rect width="150" height="130" rx="16" class="card"/>
+    <rect x="45" y="14" width="60" height="60" rx="14" fill="#C925D1"/>
+    <ellipse cx="75" cy="32" rx="16" ry="6" class="g"/><path d="M59 32 v24 c0 8 32 8 32 0 v-24 M59 44 c0 8 32 8 32 0" class="g"/>
+    <text x="75" y="98" class="t">Database</text>
+    <text x="75" y="116" class="d">Amazon DynamoDB</text>
+  </g>
+  <g transform="translate(1080,300)">
+    <rect width="150" height="130" rx="16" class="card"/>
+    <rect x="45" y="14" width="60" height="60" rx="14" fill="#01A88D"/>
+    <path d="M60 30 h14 v30 h-14z M76 30 h14 v30 h-14z" class="g"/>
+    <text x="75" y="98" class="t">Policy Search</text>
+    <text x="75" y="116" class="d">Knowledge Base</text>
+  </g>
+  <g transform="translate(1080,450)">
+    <rect width="150" height="130" rx="16" class="card"/>
+    <rect x="45" y="14" width="60" height="60" rx="14" fill="#7AA116"/>
+    <path d="M59 30 h32 l-4 30 h-24z M59 30 c0 -6 32 -6 32 0" class="g"/>
+    <text x="75" y="98" class="t">Documents</text>
+    <text x="75" y="116" class="d">Amazon S3</text>
+  </g>
+  <path d="M1050 260 C1065 260 1065 215 1076 215" class="ln"/>
+  <path d="M1050 285 C1065 285 1065 365 1076 365" class="ln"/>
+  <path d="M1155 434 V446" class="ln"/>
+
+  <!-- Flow summary -->
+  <g transform="translate(620,450)">
+    <rect width="430" height="200" rx="16" fill="#142C46"/>
+    <text x="24" y="36" font-size="15" font-weight="700" fill="#fff">How a trip flows</text>
+    <g font-size="13" fill="#CBD5E1">
+      <text x="24" y="66">1  Ask in plain language</text>
+      <text x="24" y="92">2  Compare cheapest · balanced · flexible</text>
+      <text x="24" y="118">3  Hold, then approve in the app → booked</text>
+      <text x="24" y="144">4  Flight cancelled? New options, hotel kept</text>
+      <text x="24" y="170">5  Approve the rebooking → trip recovered</text>
+    </g>
+  </g>
+</svg>
