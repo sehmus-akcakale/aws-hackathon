@@ -15,7 +15,11 @@ python3 -m venv .venv
 
 Open http://localhost:8501. The app starts in mock mode. Mock mode answers from the seed data in `future-vision-setup/trippilot-extracted/` and needs no AWS access.
 
-To try the demo scenario: keep traveller TRV-01, tick "Refundable flight", press **Plan trip**, then type "Hold the recommended options" and press **Yes, please confirm this booking**.
+To try the demo scenario, answer the chat's questions in one message:
+
+> TRV-01, Dubai to London on 14 March for 3 nights, economy, no flight budget, hotel budget 250 a night, city centre, refundable flight, free cancellation
+
+Then type "Hold the recommended options" and press **Yes, please confirm this booking**. You can also answer one question at a time; the chat asks for whatever is missing.
 
 ## Run it against the deployed agent
 
@@ -37,7 +41,7 @@ cd ui
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The tests cover the prompts, the response parser, the mock scenario (USD 1,562.60) and the full page flow, using Streamlit's `AppTest`.
+The tests cover the trip questions, the prompts, the response parser, the mock scenario (USD 1,562.60) and the full page flow, using Streamlit's `AppTest`.
 
 ## Files
 
@@ -47,5 +51,6 @@ The tests cover the prompts, the response parser, the mock scenario (USD 1,562.6
 | `trippilot_ui/agentcore.py` | `InvokeAgentRuntime` call and response parsing |
 | `trippilot_ui/data.py` | DynamoDB reads, and the seed data for mock mode |
 | `trippilot_ui/mock.py` | The mock agent |
+| `trippilot_ui/intake.py` | The trip questions: reading answers, checking them, asking for what's missing |
 | `trippilot_ui/prompts.py` | The trip request text, the traveller line and booking ID matching |
 | `trippilot_ui/config.py` | Settings from environment variables |

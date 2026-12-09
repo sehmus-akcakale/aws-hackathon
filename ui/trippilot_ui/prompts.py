@@ -43,6 +43,7 @@ class TripRequest:
     depart: date
     nights: int
     currency: str
+    cabin: str = "economy"
     flight_budget: float = 0.0
     hotel_budget: float = 0.0
     area: str = "Any"
@@ -60,7 +61,7 @@ def trip_request_text(req: TripRequest) -> str:
     city = city_for_airport(destination)
     area = "" if req.area == "Any" else f" ({req.area})"
     parts = [
-        f"Find me a flight from {origin} to {destination} on {req.depart.isoformat()}"
+        f"Find me {'a business' if req.cabin == 'business' else 'an economy'} flight from {origin} to {destination} on {req.depart.isoformat()}"
         f" and a hotel in {city}{area} for {req.nights} night{'s' if req.nights != 1 else ''},"
         f" checking in {req.depart.isoformat()} and checking out {req.check_out.isoformat()}."
     ]

@@ -78,10 +78,10 @@ class MockAgent:
                f"{traveler['loyalty']}."]
 
         d = req["depart"]
-        out.append(f"\n**Flights {req['origin']} → {req['destination']} on {d.strftime('%A')} {d.isoformat()}, economy**")
+        out.append(f"\n**Flights {req['origin']} → {req['destination']} on {d.strftime('%A')} {d.isoformat()}, {req['cabin']}**")
         if flights:
-            out.append(f"\n| Flight | Departs | Arrives | Duration | Stops | Fare | ≈ {cur} (indicative) | Fare terms | Bags | Budget |")
-            out.append("| - | - | - | - | - | - | - | - | - | - |")
+            out.append(f"\n| Flight | Departs | Arrives | Duration | Stops | Fare | ≈ {cur} (indicative) | Fare terms | Bags | Policy | Budget |")
+            out.append("| - | - | - | - | - | - | - | - | - | - | - |")
             for f in flights:
                 terms = ("Refundable, free changes" if f["refundable"]
                          else f"Non-refundable, change fee {money(f['change_fee'], f['currency'])}")
@@ -91,6 +91,7 @@ class MockAgent:
                            f"{' +1' if f['arrive_next_day'] else ''} | {_minutes(f['duration_min'])} | "
                            f"{'Non-stop' if f['stops'] == 0 else f['stops']} | {money(f['fare'], f['currency'])} | "
                            f"{money(f['converted'], cur)} | {terms} | {f['baggage_kg']} kg | "
+                           f"{'Within' if f['within_policy'] else 'Needs approval'} | "
                            f"{_budget(f['converted'], req['flight_budget'])} |")
         else:
             out.append("\nNo flights operate on that route and day.")
@@ -113,8 +114,9 @@ class MockAgent:
         state["recommended"] = (f, h)
         if f and h:
             total = round(f["converted"] + h["total_converted"], 2)
-            out.append(f"\n**Recommendation:** {f['flight_number']} economy and {h['name']} for {req['nights']} "
-                       f"nights, about {money(total, cur)} in total, within the travel policy. "
+            out.append(f"\n**Recommendation:** {f['flight_number']} {req['cabin']} and {h['name']} for {req['nights']} "
+                       f"nights, about {money(total, cur)} in total, "
+                       f"{'within the travel policy' if f['within_policy'] and h['within_cap'] else 'which needs manager approval'}. "
                        "Say \"Hold the recommended options\" to hold them for 24 hours, or name another "
                        "flight and hotel.")
         return "\n".join(out)
@@ -126,14 +128,17 @@ class MockAgent:
                 continue
             if str(d.isoweekday()) not in str(f.get("days", "1234567")):
                 continue
-            c = f["cabins"]["economy"]
+            c = f["cabins"].get(req["cabin"])
+            if not c:
+                continue
             out.append({"flight_id": f["flight_id"], "flight_number": f["flight_number"], "airline": f["airline"],
                         "depart": f["depart_time"], "arrive": f["arrive_time"],
                         "arrive_next_day": int(f.get("arrive_day_offset", 0)) > 0,
                         "duration_min": f["duration_min"], "stops": f.get("stops", 0), "fare": c["fare"],
                         "currency": f["currency"], "converted": convert(c["fare"], f["currency"], cur),
                         "refundable": bool(c.get("refundable")), "change_fee": c.get("change_fee", 0),
-                        "baggage_kg": f.get("baggage_kg", {}).get("economy"),
+                        "baggage_kg": f.get("baggage_kg", {}).get(req["cabin"]),
+                        "within_policy": _cabin_allowed(req["cabin"], traveler, f["duration_min"]),
                         "available": int(c.get("seats", 0)) >= 1})
         out.sort(key=lambda x: (not x["available"], x["converted"]))
         return out
@@ -174,6 +179,8 @@ class MockAgent:
 
         req, cur = state["request"], traveler["preferred_currency"]
         flags = []
+        if not f["within_policy"]:
+            flags.append(f"{req['cabin']} on {f['flight_id']} is outside the travel policy and needs manager approval")
         if not h["within_cap"]:
             flags.append(f"{h['hotel_id']} at {h['nightly_converted']} {cur} a night is above the "
                          f"{float(traveler['hotel_cap_per_night'])} {cur} cap")
@@ -182,7 +189,7 @@ class MockAgent:
             "booking_id": "BK-" + uuid.uuid4().hex[:8].upper(), "traveler_id": traveler["traveler_id"],
             "status": "HELD",
             "items": [
-                {"type": "flight", "flight_id": f["flight_id"], "date": req["depart"].isoformat(), "cabin": "economy",
+                {"type": "flight", "flight_id": f["flight_id"], "date": req["depart"].isoformat(), "cabin": req["cabin"],
                  "price": float(f["fare"]), "currency": f["currency"], "refundable": f["refundable"],
                  "change_fee": f["change_fee"]},
                 {"type": "hotel", "hotel_id": h["hotel_id"], "check_in": req["depart"].isoformat(),
@@ -200,7 +207,7 @@ class MockAgent:
         out = [f"I've held booking **{booking['booking_id']}** until {expires}. Nothing has been charged.",
                "",
                f"- **Flight:** {f['flight_number']} {req['origin']} → {req['destination']}, {req['depart'].isoformat()}, "
-               f"departs {f['depart']}, economy, {money(f['fare'], f['currency'])} (≈ {money(f['converted'], cur)})",
+               f"departs {f['depart']}, {req['cabin']}, {money(f['fare'], f['currency'])} (≈ {money(f['converted'], cur)})",
                f"- **Hotel:** {h['name']}, {h['area']}, {req['nights']} nights, "
                f"{money(float(h['nightly_rate']) * req['nights'], h['currency'])} (≈ {money(h['total_converted'], cur)})",
                f"- **Total:** {money(booking['total'], cur)} (indicative)",
@@ -259,6 +266,13 @@ def _terms(booking):
     return lines
 
 
+def _cabin_allowed(cabin, traveler, duration_min):
+    """Corporate travel policy: business only for business_over_6h, on flights over 360 minutes."""
+    if cabin == "economy":
+        return True
+    return traveler.get("cabin_policy") == "business_over_6h" and int(duration_min) > 360
+
+
 def _budget(amount, budget):
     if not budget:
         return "–"
@@ -267,6 +281,7 @@ def _budget(amount, budget):
 
 def _recommend_flight(flights, req):
     pool = [f for f in flights if f["available"]]
+    pool = [f for f in pool if f["within_policy"]] or pool
     if req["refundable_flight"]:
         pool = [f for f in pool if f["refundable"]] or pool
     if req["flight_budget"]:
@@ -296,7 +311,9 @@ def _parse_request(text, traveler):
     city = re.search(r"hotel in\s+([A-Z]{3})\b", text)
     lowered = text.lower()
     area = next((a for a in HOTEL_AREAS[1:] if a.lower() in lowered), "Any")
+    cabin = re.search(r"\b(economy|business) flight", text, re.IGNORECASE)
     return {"origin": origin, "destination": destination,
+            "cabin": cabin.group(1).lower() if cabin else "economy",
             "depart": date.fromisoformat(dates[0]) if dates else None,
             "nights": int(nights.group(1)) if nights else 1,
             "city": city.group(1) if city else city_for_airport(destination),

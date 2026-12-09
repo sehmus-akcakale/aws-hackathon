@@ -1,15 +1,15 @@
-"""TripPilot web UI. Run with: streamlit run ui/app.py  (see ui/README.md and docs/ui-spec.md)."""
+"""TripPilot web UI. Run from the ui folder: .venv/bin/streamlit run app.py (see README.md)."""
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import streamlit as st
 
-from trippilot_ui.config import TRAVELER_IDS, load_settings
+from trippilot_ui.config import load_settings
 from trippilot_ui.data import SeedData
+from trippilot_ui.intake import FIELDS, GREETING, LABELS, Intake, display
 from trippilot_ui.mock import MockAgent, day_month, money
-from trippilot_ui.prompts import (CONFIRM_MESSAGE, HOTEL_AREAS, TripRequest, find_booking_ids,
-                                  trip_request_text, with_traveller)
+from trippilot_ui.prompts import CONFIRM_MESSAGE, find_booking_ids, trip_request_text, with_traveller
 
 st.set_page_config(page_title="TripPilot", page_icon="✈️", layout="wide")
 
@@ -43,12 +43,15 @@ agent, data = services()
 
 def new_trip():
     st.session_state.session_id = str(uuid.uuid4())
-    st.session_state.messages = []
+    st.session_state.messages = [{"role": "assistant", "content": GREETING}]
+    st.session_state.intake = Intake()
     st.session_state.booking_id = None
 
 
 if "session_id" not in st.session_state:
     new_trip()
+
+intake: Intake = st.session_state.intake
 
 
 def friendly_error(e: Exception) -> str:
@@ -68,71 +71,56 @@ def friendly_error(e: Exception) -> str:
     return f"{name}: {text}"
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def _cached_traveler(traveler_id: str, backend: str):
-    return data.get_traveler(traveler_id)
+def say(role: str, content: str):
+    st.session_state.messages.append({"role": role, "content": content})
+    with st.chat_message(role):
+        st.markdown(content)
 
 
-def load_traveler(traveler_id: str):
-    try:
-        return _cached_traveler(traveler_id, settings.backend), None
-    except Exception as e:  # shown in the sidebar instead of breaking the page
-        return None, friendly_error(e)
+def ask_agent(prompt: str) -> str:
+    traveler_id = intake.answers["traveler_id"]
+    with st.spinner("TripPilot is working…"):
+        try:
+            reply = agent.send(with_traveller(prompt, traveler_id), traveler_id, st.session_state.session_id)
+        except Exception as e:  # keep the conversation usable after a failed call
+            return f"⚠️ {friendly_error(e)}"
+    ids = find_booking_ids(reply)
+    if ids:
+        st.session_state.booking_id = ids[-1]
+    return reply
 
 
-# Sidebar: traveller, profile card, trip form.
+def handle(prompt: str):
+    """Before the trip profile is complete the UI asks the questions; after that the agent answers."""
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    st.session_state.messages.append({"role": "user", "content": prompt})
 
-with st.sidebar:
-    st.title("✈️ TripPilot")
-    st.caption(f"Backend: **{'Mock' if settings.backend == 'mock' else 'AgentCore'}**"
-               + ("" if settings.backend == "mock" else f" · {settings.region}"))
-
-    traveler_id = st.selectbox("Traveller", TRAVELER_IDS, key="traveler_id", on_change=new_trip,
-                               help="Demo selector, not a login. Changing it starts a new trip.")
-    traveler, profile_error = load_traveler(traveler_id)
-    currency = (traveler or {}).get("preferred_currency", "USD")
-
-    with st.container(border=True):
-        if profile_error:
-            st.warning(f"Couldn't load the profile. {profile_error}")
-        elif not traveler:
-            st.warning(f"Traveller {traveler_id} not found.")
-        else:
-            st.markdown(f"**{traveler['name']}** · {traveler_id}")
-            cabin = {"economy": "Economy only", "business_over_6h": "Business on flights over 6 h"}.get(
-                traveler.get("cabin_policy"), traveler.get("cabin_policy"))
-            st.markdown(
-                f"Home airport: **{traveler.get('home_airport')}**  \n"
-                f"Currency: **{currency}**  \n"
-                f"Cabin policy: **{cabin}**  \n"
-                f"Hotel cap: **{money(traveler.get('hotel_cap_per_night', 0), currency)} / night**  \n"
-                f"Seat: {traveler.get('seat_preference', '–')}  \n"
-                f"Loyalty: {traveler.get('loyalty', '–')}")
-
-    st.subheader("Plan a trip")
-    with st.form("trip"):
-        c1, c2 = st.columns(2)
-        origin = c1.text_input("From", value=(traveler or {}).get("home_airport", "DXB"), max_chars=3)
-        destination = c2.text_input("To", value="LHR", max_chars=3)
-        depart = st.date_input("Depart", value=date(2027, 3, 14), min_value=date.today())
-        nights = st.number_input("Nights", min_value=1, max_value=30, value=3)
-        flight_budget = st.number_input(f"Flight budget, total ({currency})", min_value=0, value=0, step=100,
-                                        help="0 means no budget")
-        hotel_budget = st.number_input(f"Hotel budget per night ({currency})", min_value=0, value=0, step=10,
-                                       help="0 means no budget. The company cap still applies.")
-        area = st.selectbox("Hotel area", HOTEL_AREAS, index=1)
-        refundable = st.checkbox("Refundable flight")
-        free_cancel = st.checkbox("Free hotel cancellation", value=True)
-        if st.form_submit_button("Plan trip", type="primary", width="stretch"):
-            if len(origin.strip()) != 3 or len(destination.strip()) != 3:
-                st.error("Use 3-letter airport codes, for example DXB and LHR.")
+    if not intake.handed_off:
+        try:
+            say("assistant", intake.handle(prompt, data.get_traveler))
+        except Exception as e:  # usually the traveller lookup (credentials, network)
+            say("assistant", f"⚠️ Something went wrong reading your answer. {friendly_error(e)}")
+            return
+        if not intake.complete:
+            return
+        request = trip_request_text(intake.trip_request())
+        with st.chat_message("assistant"):
+            reply = ask_agent(request)
+            if reply.startswith("⚠️"):
+                reply += "\n\nSend any message to try again."
             else:
-                st.session_state.pending_prompt = trip_request_text(TripRequest(
-                    origin=origin, destination=destination, depart=depart, nights=int(nights), currency=currency,
-                    flight_budget=float(flight_budget), hotel_budget=float(hotel_budget), area=area,
-                    free_cancellation=free_cancel, refundable_flight=refundable))
+                intake.handed_off = True
+            with st.expander("Trip request sent to the agent"):
+                st.caption(request)
+            st.markdown(reply)
+        st.session_state.messages.append({"role": "assistant", "content": reply, "request": request})
+        return
 
-    st.button("New trip", on_click=new_trip, width="stretch")
+    with st.chat_message("assistant"):
+        reply = ask_agent(prompt)
+        st.markdown(reply)
+    st.session_state.messages.append({"role": "assistant", "content": reply})
 
 
 # Main area: chat on the left, itinerary on the right.
@@ -141,31 +129,57 @@ chat_col, itinerary_col = st.columns([3, 2], gap="large")
 
 with chat_col:
     st.header("Chat")
-    if not st.session_state.messages:
-        st.info("Fill in the trip form and press **Plan trip**, or ask TripPilot in the chat below.")
     for m in st.session_state.messages:
         with st.chat_message(m["role"]):
+            if m.get("request"):
+                with st.expander("Trip request sent to the agent"):
+                    st.caption(m["request"])
             st.markdown(m["content"])
 
 prompt = st.chat_input("Message TripPilot") or st.session_state.pop("pending_prompt", None)
-
 if prompt:
-    st.session_state.messages.append({"role": "user", "content": prompt})
     with chat_col:
-        with st.chat_message("user"):
-            st.markdown(prompt)
-        with st.chat_message("assistant"):
-            with st.spinner("TripPilot is working…"):
-                try:
-                    reply = agent.send(with_traveller(prompt, traveler_id), traveler_id,
-                                       st.session_state.session_id)
-                except Exception as e:  # keep the conversation usable after a failed call
-                    reply = f"⚠️ {friendly_error(e)}"
-            st.markdown(reply)
-    st.session_state.messages.append({"role": "assistant", "content": reply})
-    ids = find_booking_ids(reply)
-    if ids:
-        st.session_state.booking_id = ids[-1]
+        handle(prompt)
+
+
+# Sidebar, rendered after the message is handled so it shows the latest answers.
+
+with st.sidebar:
+    st.title("✈️ TripPilot")
+    st.caption(f"Backend: **{'Mock' if settings.backend == 'mock' else 'AgentCore'}**"
+               + ("" if settings.backend == "mock" else f" · {settings.region}"))
+
+    st.subheader("Trip profile")
+    with st.container(border=True):
+        lines = []
+        for f in FIELDS:
+            if f in intake.answers:
+                lines.append(f"{LABELS[f]}: **{display(f, intake.answers[f], intake.currency)}**")
+            elif f == intake.asking:
+                lines.append(f"{LABELS[f]}: :orange[asking now]")
+            else:
+                lines.append(f"{LABELS[f]}: :gray[not answered yet]")
+        st.markdown("  \n".join(lines))
+        done = len(FIELDS) - len([f for f in FIELDS if f not in intake.answers])
+        st.progress(done / len(FIELDS), text=f"{done} of {len(FIELDS)} answered")
+
+    traveler = intake.traveler
+    if traveler:
+        st.subheader("Company policy")
+        cur = traveler.get("preferred_currency", "")
+        cabin = {"economy": "Economy only", "business_over_6h": "Business on flights over 6 h"}.get(
+            traveler.get("cabin_policy"), traveler.get("cabin_policy"))
+        with st.container(border=True):
+            st.markdown(
+                f"**{traveler.get('name', '')}** · {traveler.get('traveler_id', '')}  \n"
+                f"Home airport: **{traveler.get('home_airport', '–')}**  \n"
+                f"Currency: **{cur}**  \n"
+                f"Cabin policy: **{cabin}**  \n"
+                f"Hotel cap: **{money(traveler.get('hotel_cap_per_night', 0), cur)} / night**  \n"
+                f"Seat: {traveler.get('seat_preference', '–')}  \n"
+                f"Loyalty: {traveler.get('loyalty', '–')}")
+
+    st.button("New trip", on_click=new_trip, width="stretch")
 
 
 def _fmt_time(iso: str) -> str:
