@@ -1,0 +1,9 @@
+[server]
+# Only this laptop can reach the UI.
+address = "localhost"
+port = 8501
+# Skips the first-run email prompt and doesn't open a browser tab; open the URL yourself.
+headless = true
+
+[browser]
+gatherUsageStats = false
