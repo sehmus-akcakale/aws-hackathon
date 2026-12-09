@@ -1,26 +1,25 @@
-"""Mock agent for building the UI before TripPilotAgent is deployed.
+"""Mock agent for building the UI before the deployed agent supports the new tools.
 
-It answers from the seed data with the same rates, sorting and booking shape as the Lambda tools in
-AgentCoreProject/lambda_functions/trippilot/handler.py. It understands four kinds of message: a trip
-request ("from DXB to LHR on 2027-03-14 ... for 3 nights"), a request to hold, a question about
-cancellation or refunds, and an explicit confirmation ("Yes, please confirm this booking").
+It plays the agent's part with fixed rules and works only through LocalTools.call, the same tools the
+Lambda will expose. Every number in its replies comes from a tool result, and every tool it calls is
+recorded, so the activity summaries reflect real tool execution. It understands:
+
+- a trip request ("Find me an economy flight from DXB to LHR on 2027-03-14 ... for 3 nights ...")
+- "Hold the <cheapest|balanced|flexible|recommended> option"
+- a question about cancelling or refunds
+- a confirmation after the traveller approved in the app ("... Yes, please confirm this booking")
+- "cancel my booking BK-..." (works only after the traveller approved the cancellation in the app)
+- a simulated disruption ("the airline cancelled the flight on my booking BK-...")
+- a rebooking after approval ("Please rebook BK-... onto FL-... on YYYY-MM-DD")
+
+Replies are in English; the UI around them switches language.
 """
 
 import re
-import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 
-from .data import SeedData
-from .prompts import HOTEL_AREAS, city_for_airport, strip_traveller
-
-# Indicative USD value of one unit of each currency. Same table as the Lambda tools.
-USD_PER = {"USD": 1.0, "AED": 0.2723, "SAR": 0.2667, "QAR": 0.2747, "GBP": 1.27, "EUR": 1.08,
-           "SGD": 0.74, "INR": 0.012, "EGP": 0.0205, "TRY": 0.031}
-
-
-def convert(amount, from_currency, to_currency):
-    usd = float(amount) * USD_PER.get(str(from_currency).upper(), 1.0)
-    return round(usd / USD_PER.get(str(to_currency).upper(), 1.0), 2)
+from .prompts import BOOKING_ID_RE, HOTEL_AREAS, city_for_airport, strip_traveller
+from .reply import AgentReply
 
 
 def money(amount, currency):
@@ -31,270 +30,243 @@ def day_month(d: date):
     return f"{d.day} {d.strftime('%B')}"
 
 
-def _minutes(n):
-    return f"{n // 60}h {n % 60:02d}m"
+def _terms_flight(item):
+    if item.get("refundable"):
+        return "Refundable: full refund if you cancel before departure, and changes are free (plus any fare difference)."
+    return f"Non-refundable. Changes cost {money(item.get('change_fee', 0), item['currency'])} plus any fare difference."
+
+
+def _terms_hotel(item):
+    until = item.get("free_cancellation_until")
+    if until:
+        return f"Free cancellation until {day_month(date.fromisoformat(until))}, then non-refundable."
+    return "Non-refundable."
 
 
 class MockAgent:
-    def __init__(self, data: SeedData):
-        self.data = data
+    def __init__(self, tools):
+        self.tools = tools
         self._sessions = {}
 
-    def send(self, prompt: str, traveler_id: str, session_id: str) -> str:
+    def send(self, prompt: str, traveler_id: str, session_id: str) -> AgentReply:
         state = self._sessions.setdefault(session_id, {})
-        traveler = self.data.get_traveler(traveler_id)
-        if not traveler:
-            return f"I couldn't find traveller {traveler_id}."
+        calls, results = [], {}
+
+        def call(name, **args):
+            result = self.tools.call(name, **args)
+            error = result.get("error") if isinstance(result, dict) else None
+            calls.append({"name": name, "input": args, "ok": not error, "error": error, "result": result})
+            results[name] = result
+            return result
+
         text = strip_traveller(prompt)
         t = text.lower()
-        if re.search(r"\byes\b", t) and re.search(r"\b(confirm|book)", t):
-            return self._confirm(state)
-        if re.search(r"\bhold\b", t):
-            return self._hold(state, traveler, t)
-        if re.search(r"\bfrom\s+[a-z]{3}\s+to\s+[a-z]{3}\b", t):
-            return self._search(state, traveler, text)
-        if re.search(r"cancel|refund|change|policy|polic", t):
-            return self._explain(state)
-        return ("Mock mode understands a trip request (use the trip form), \"Hold the recommended "
-                "options\", a question about cancellation, and \"Yes, please confirm this booking\".")
+        ids = BOOKING_ID_RE.findall(text)
+        booking_id = ids[-1] if ids else state.get("booking_id")
 
-    # Steps 1 to 3: profile, flights and hotels.
+        if "rebook" in t and re.search(r"\bFL-[A-Z]{3}-[A-Z]{3}-\d+\b", text):
+            reply = self._rebook(call, text, booking_id)
+        elif re.search(r"airline cancell?ed|flight (?:was|got) cancell?ed|simulated event", t):
+            reply = self._disruption(call, booking_id)
+        elif re.search(r"\byes\b", t) and re.search(r"\b(confirm|book)", t):
+            reply = self._confirm(call, booking_id)
+        elif re.search(r"\bcancel (?:my|the|this) booking\b|\bplease cancel\b", t):
+            reply = self._cancel(call, booking_id)
+        elif re.search(r"\bhold\b", t):
+            reply = self._hold(call, state, traveler_id, t)
+        elif re.search(r"\bfrom\s+[a-z]{3}\s+to\s+[a-z]{3}\b", t):
+            reply = self._search(call, state, traveler_id, text)
+        elif re.search(r"cancel|refund|change|polic", t):
+            reply = self._explain(call, booking_id)
+        else:
+            reply = ("Mock mode understands a trip request, \"Hold the flexible option\", questions about "
+                     "cancelling, and the app's approve and disruption buttons.")
+        for name in ("hold_booking", "execute_rebooking", "confirm_booking"):
+            r = results.get(name)
+            if isinstance(r, dict) and r.get("booking_id") and not r.get("error"):
+                state["booking_id"] = r["booking_id"]
+        return AgentReply(text=reply, tool_calls=calls, results=results)
 
-    def _search(self, state, traveler, text):
-        req = _parse_request(text, traveler)
-        cur = traveler["preferred_currency"]
+    # Search and compare.
+
+    def _search(self, call, state, traveler_id, text):
+        req = _parse_request(text)
+        profile = call("get_traveler_profile", traveler_id=traveler_id)
+        if "error" in profile:
+            return f"I couldn't read the traveller profile: {profile['error']}"
         if req["depart"] is None:
             return "Which date do you want to fly? Please give it as YYYY-MM-DD."
-        flights = self._flights(req, traveler)
-        hotels = self._hotels(req, traveler)
-        state["request"], state["flights"], state["hotels"] = req, flights, hotels
+        result = call("optimize_itinerary", traveler_id=traveler_id, origin=req["origin"] or profile["home_airport"],
+                      destination=req["destination"], date=req["depart"].isoformat(), nights=req["nights"],
+                      city_code=req["city"], cabin=req["cabin"], area=req["area"],
+                      flight_budget=req["flight_budget"], hotel_budget=req["hotel_budget"], trip_budget=req["trip_budget"],
+                      require_free_cancellation=req["free_cancellation"])
+        state["optimize"], state["request"] = result, req
+        if "error" in result:
+            return f"I couldn't compare options: {result['error']}"
+        if not result["options"]:
+            return result.get("message", "I found no options.")
+        cur = result["currency"]
+        lines = [f"I compared {result['candidates']} flight and hotel pairs for {req['origin'] or profile['home_airport']} → "
+                 f"{req['destination']} on {req['depart'].strftime('%A %d %B %Y')}, {req['nights']} nights. "
+                 f"Prices are in {cur} at indicative rates.", "",
+                 "| Option | Flight | Hotel | Total | Refundable | Exposure | Policy |", "| - | - | - | - | - | - | - |"]
+        for label, o in result["options"].items():
+            e = o["exposure"]
+            policy = "Within policy" if o["policy"]["within_policy"] else "Needs manager approval"
+            if not o["policy"]["within_budget"]:
+                policy += ", over budget"
+            lines.append(f"| {label.title()} | {o['flight']['flight_number']} {o['flight']['depart']}"
+                         f"{' non-stop' if o['flight']['stops'] == 0 else ', 1 stop'} | {o['hotel']['name']} | "
+                         f"{money(o['total'], cur)} | {money(e['refundable_amount'], cur)} | "
+                         f"{money(e['cancellation_exposure'], cur)} | {policy} |")
+        pick = "flexible" if (req["refundable_flight"] or req["free_cancellation"]) else "balanced"
+        state["recommended"] = pick
+        o = result["options"][pick]
+        lines += ["", f"I recommend the **{pick}** option: {o['flight']['flight_number']} and {o['hotel']['name']} for "
+                      f"{money(o['total'], cur)}. {o['why']}. Open the Comparison view for the details, then hold the "
+                      "option you prefer.",
+                  "", f"_{result['rates_note']} {result['assumption_note']}_"]
+        excluded = [f"{x} (sold out)" for x in result["excluded"]["flights_sold_out"]] + \
+                   [f"{x} (full)" for x in result["excluded"]["hotels_full"]]
+        if excluded:
+            lines.append(f"\nNot offered: {', '.join(excluded)}.")
+        return "\n".join(lines)
 
-        policy = {"economy": "economy on every flight",
-                  "business_over_6h": "business allowed on flights over 6 hours"}.get(
-            traveler["cabin_policy"], traveler["cabin_policy"])
-        out = [f"**Your profile ({traveler['traveler_id']}, {traveler['name']})**: home airport "
-               f"{traveler['home_airport']}, prices in {cur}, cabin policy {policy}, company hotel cap "
-               f"{money(traveler['hotel_cap_per_night'], cur)} a night, {traveler['seat_preference']} seat, "
-               f"{traveler['loyalty']}."]
+    # Hold, explain, confirm, cancel.
 
-        d = req["depart"]
-        out.append(f"\n**Flights {req['origin']} → {req['destination']} on {d.strftime('%A')} {d.isoformat()}, {req['cabin']}**")
-        if flights:
-            out.append(f"\n| Flight | Departs | Arrives | Duration | Stops | Fare | ≈ {cur} (indicative) | Fare terms | Bags | Policy | Budget |")
-            out.append("| - | - | - | - | - | - | - | - | - | - | - |")
-            for f in flights:
-                terms = ("Refundable, free changes" if f["refundable"]
-                         else f"Non-refundable, change fee {money(f['change_fee'], f['currency'])}")
-                if not f["available"]:
-                    terms = "Sold out"
-                out.append(f"| {f['flight_number']} ({f['airline']}) | {f['depart']} | {f['arrive']}"
-                           f"{' +1' if f['arrive_next_day'] else ''} | {_minutes(f['duration_min'])} | "
-                           f"{'Non-stop' if f['stops'] == 0 else f['stops']} | {money(f['fare'], f['currency'])} | "
-                           f"{money(f['converted'], cur)} | {terms} | {f['baggage_kg']} kg | "
-                           f"{'Within' if f['within_policy'] else 'Needs approval'} | "
-                           f"{_budget(f['converted'], req['flight_budget'])} |")
-        else:
-            out.append("\nNo flights operate on that route and day.")
+    def _hold(self, call, state, traveler_id, t):
+        result = state.get("optimize")
+        if not result or not result.get("options"):
+            return "Tell me about the trip first, so I can compare flights and hotels."
+        m = re.search(r"\b(cheapest|balanced|flexible|recommended)\b", t)
+        label = (m.group(1) if m else "recommended")
+        label = state.get("recommended", "flexible") if label == "recommended" else label
+        option = result["options"][label]
+        req = state["request"]
+        booking = call("hold_booking", **option["hold_args"], flight_budget=req["flight_budget"],
+                       hotel_budget=req["hotel_budget"], trip_budget=req["trip_budget"])
+        if "error" in booking:
+            return f"I couldn't hold the {label} option: {booking['error']}."
+        policies = call("search_travel_policies", query="refundable fare cancellation change fee hotel free cancellation deadline")
+        flight = next(i for i in booking["items"] if i["type"] == "flight")
+        hotel = next(i for i in booking["items"] if i["type"] == "hotel")
+        cur = booking["currency"]
+        lines = [f"I've held the **{label}** option as booking **{booking['booking_id']}**. Nothing has been charged, "
+                 "and the hold lasts 24 hours.", "",
+                 f"- **Flight:** {option['flight']['flight_number']} {option['flight']['origin']} → "
+                 f"{option['flight']['destination']}, {flight['date']}, departs {option['flight']['depart']}, "
+                 f"{flight['cabin']}, {money(flight['price'], flight['currency'])}. {_terms_flight(flight)}",
+                 f"- **Hotel:** {option['hotel']['name']}, {hotel['check_in']} to {hotel['check_out']}, {hotel['nights']} nights, "
+                 f"{money(hotel['price'], hotel['currency'])}. {_terms_hotel(hotel)}",
+                 f"- **Total:** {money(booking['total'], cur)} (indicative)"]
+        for flag in booking["policy_flags"]:
+            lines.append(f"- ⚠️ Outside policy: {flag}. This needs your manager's approval.")
+        for flag in booking.get("budget_flags", []):
+            lines.append(f"- ⚠️ {flag}.")
+        sources = sorted({p["source"].rsplit("/", 1)[-1] for p in policies.get("passages", [])})
+        lines += ["", f"Policies checked: {', '.join(sources)}." if sources else "",
+                  "To book it, press **Approve and confirm** in the itinerary panel. I can only confirm after the "
+                  "app records your approval."]
+        return "\n".join(x for x in lines if x is not None)
 
-        out.append(f"\n**Hotels in {req['city']}{'' if req['area'] == 'Any' else ', ' + req['area']}, "
-                   f"{req['nights']} nights from {d.isoformat()}**")
-        if hotels:
-            out.append(f"\n| Hotel | Area | Stars | Per night | ≈ {cur} / night | Stay total | Company cap | Budget | Cancellation |")
-            out.append("| - | - | - | - | - | - | - | - | - |")
-            for h in hotels:
-                cancel = (f"Free until {day_month(h['free_until'])}" if h["free_until"] else "Non-refundable")
-                out.append(f"| {h['name']} | {h['area']} | {h['stars']}★ | {money(h['nightly_rate'], h['currency'])} | "
-                           f"{money(h['nightly_converted'], cur)} | {money(h['total_converted'], cur)} | "
-                           f"{'Within' if h['within_cap'] else 'Above cap'} | "
-                           f"{_budget(h['nightly_converted'], req['hotel_budget'])} | {cancel} |")
-        else:
-            out.append("\nNo hotels match those filters.")
+    def _explain(self, call, booking_id):
+        if not booking_id:
+            return "Hold an itinerary first, and I'll explain its cancellation terms."
+        booking = call("get_booking", booking_id=booking_id)
+        if "error" in booking:
+            return booking["error"]
+        preview = call("preview_refund", booking_id=booking_id)
+        call("search_travel_policies", query="cancellation refund non-refundable no-show hotel deadline")
+        lines = [f"Cancellation terms for booking **{booking_id}** ({booking['status']}):", ""]
+        for i in booking["items"]:
+            lines.append(f"- **{i['type'].title()}:** " + (_terms_flight(i) if i["type"] == "flight" else _terms_hotel(i)))
+        lines += ["- Cancelling after departure, or not boarding, forfeits the flight fare. A hotel no-show refunds nothing.",
+                  "", f"If you cancelled today you'd get back **{money(preview['refund_total'], preview['currency'])}** "
+                      f"(indicative)."]
+        lines += [f"  - {r['type'].title()}: {money(r['refund'], r['currency'])}. {r['rule']}" for r in preview["items"]]
+        return "\n".join(lines)
 
-        f, h = _recommend_flight(flights, req), _recommend_hotel(hotels, req)
-        state["recommended"] = (f, h)
-        if f and h:
-            total = round(f["converted"] + h["total_converted"], 2)
-            out.append(f"\n**Recommendation:** {f['flight_number']} {req['cabin']} and {h['name']} for {req['nights']} "
-                       f"nights, about {money(total, cur)} in total, "
-                       f"{'within the travel policy' if f['within_policy'] and h['within_cap'] else 'which needs manager approval'}. "
-                       "Say \"Hold the recommended options\" to hold them for 24 hours, or name another "
-                       "flight and hotel.")
-        return "\n".join(out)
-
-    def _flights(self, req, traveler):
-        cur, d, out = traveler["preferred_currency"], req["depart"], []
-        for f in self.data.flights.values():
-            if f["origin"] != req["origin"] or f["destination"] != req["destination"]:
-                continue
-            if str(d.isoweekday()) not in str(f.get("days", "1234567")):
-                continue
-            c = f["cabins"].get(req["cabin"])
-            if not c:
-                continue
-            out.append({"flight_id": f["flight_id"], "flight_number": f["flight_number"], "airline": f["airline"],
-                        "depart": f["depart_time"], "arrive": f["arrive_time"],
-                        "arrive_next_day": int(f.get("arrive_day_offset", 0)) > 0,
-                        "duration_min": f["duration_min"], "stops": f.get("stops", 0), "fare": c["fare"],
-                        "currency": f["currency"], "converted": convert(c["fare"], f["currency"], cur),
-                        "refundable": bool(c.get("refundable")), "change_fee": c.get("change_fee", 0),
-                        "baggage_kg": f.get("baggage_kg", {}).get(req["cabin"]),
-                        "within_policy": _cabin_allowed(req["cabin"], traveler, f["duration_min"]),
-                        "available": int(c.get("seats", 0)) >= 1})
-        out.sort(key=lambda x: (not x["available"], x["converted"]))
-        return out
-
-    def _hotels(self, req, traveler):
-        cur, cap, out = traveler["preferred_currency"], float(traveler["hotel_cap_per_night"]), []
-        for h in self.data.hotels.values():
-            if h["city_code"] != req["city"]:
-                continue
-            if req["area"] != "Any" and h.get("area") != req["area"]:
-                continue
-            fcd = int(h.get("free_cancel_days", 0))
-            if req["free_cancellation"] and fcd < 1:
-                continue
-            if int(h.get("rooms_available", 0)) < 1:
-                continue
-            nightly = convert(h["nightly_rate"], h["currency"], cur)
-            out.append({"hotel_id": h["hotel_id"], "name": h["name"], "area": h.get("area"), "stars": h.get("stars"),
-                        "nightly_rate": h["nightly_rate"], "currency": h["currency"], "nightly_converted": nightly,
-                        "total_converted": round(nightly * req["nights"], 2), "within_cap": nightly <= cap,
-                        "free_until": req["depart"] - timedelta(days=fcd) if fcd else None})
-        out.sort(key=lambda x: x["nightly_converted"])
-        return out
-
-    # Step 4: hold.
-
-    def _hold(self, state, traveler, t):
-        if "flights" not in state:
-            return "Tell me about the trip first, so I can search flights and hotels."
-        f = next((x for x in state["flights"] if x["flight_number"].lower() in t or x["flight_id"].lower() in t), None)
-        h = next((x for x in state["hotels"] if x["name"].lower() in t or x["hotel_id"].lower() in t), None)
-        rec_f, rec_h = state.get("recommended", (None, None))
-        f, h = f or rec_f, h or rec_h
-        if not f or not h:
-            return "I need one available flight and one hotel to hold. Please name them."
-        if not f["available"]:
-            return f"{f['flight_number']} economy is sold out, so I can't hold it."
-
-        req, cur = state["request"], traveler["preferred_currency"]
-        flags = []
-        if not f["within_policy"]:
-            flags.append(f"{req['cabin']} on {f['flight_id']} is outside the travel policy and needs manager approval")
-        if not h["within_cap"]:
-            flags.append(f"{h['hotel_id']} at {h['nightly_converted']} {cur} a night is above the "
-                         f"{float(traveler['hotel_cap_per_night'])} {cur} cap")
-        now = datetime.now(timezone.utc)
-        booking = {
-            "booking_id": "BK-" + uuid.uuid4().hex[:8].upper(), "traveler_id": traveler["traveler_id"],
-            "status": "HELD",
-            "items": [
-                {"type": "flight", "flight_id": f["flight_id"], "date": req["depart"].isoformat(), "cabin": req["cabin"],
-                 "price": float(f["fare"]), "currency": f["currency"], "refundable": f["refundable"],
-                 "change_fee": f["change_fee"]},
-                {"type": "hotel", "hotel_id": h["hotel_id"], "check_in": req["depart"].isoformat(),
-                 "check_out": (req["depart"] + timedelta(days=req["nights"])).isoformat(), "nights": req["nights"],
-                 "price": round(float(h["nightly_rate"]) * req["nights"], 2), "currency": h["currency"],
-                 "free_cancellation_until": h["free_until"].isoformat() if h["free_until"] else None},
-            ],
-            "total": round(f["converted"] + h["total_converted"], 2), "currency": cur, "policy_flags": flags,
-            "created_at": now.isoformat(timespec="seconds"),
-            "hold_expires_at": (now + timedelta(hours=24)).isoformat(timespec="seconds"),
-        }
-        self.data.bookings[booking["booking_id"]] = booking
-        state["booking_id"] = booking["booking_id"]
-        expires = (now + timedelta(hours=24)).strftime("%d %B %Y %H:%M UTC")
-        out = [f"I've held booking **{booking['booking_id']}** until {expires}. Nothing has been charged.",
-               "",
-               f"- **Flight:** {f['flight_number']} {req['origin']} → {req['destination']}, {req['depart'].isoformat()}, "
-               f"departs {f['depart']}, {req['cabin']}, {money(f['fare'], f['currency'])} (≈ {money(f['converted'], cur)})",
-               f"- **Hotel:** {h['name']}, {h['area']}, {req['nights']} nights, "
-               f"{money(float(h['nightly_rate']) * req['nights'], h['currency'])} (≈ {money(h['total_converted'], cur)})",
-               f"- **Total:** {money(booking['total'], cur)} (indicative)",
-               "",
-               *_terms(booking),
-               ]
-        out.append("\nOut of policy: " + "; ".join(flags) + ". This needs manager approval before confirming."
-                   if flags else "\nThis itinerary is within your travel policy.")
-        out.append("\nTo book it, reply \"Yes, please confirm this booking\".")
-        return "\n".join(out)
-
-    # Step 5: cancellation policy.
-
-    def _explain(self, state):
-        booking = self.data.get_booking(state.get("booking_id", ""))
-        if not booking:
-            return "Hold a flight and hotel first, and I'll explain the cancellation terms for them."
-        return "\n".join([f"Cancellation terms for booking **{booking['booking_id']}**:", "", *_terms(booking),
-                          "- Cancelling after departure, or not boarding, forfeits the flight fare.",
-                          "- Not showing up at the hotel refunds nothing.",
-                          "", "Sources: fare-rules-and-baggage.md, hotel-cancellation-policies.md."])
-
-    # Step 6: final confirmation.
-
-    def _confirm(self, state):
-        booking = self.data.get_booking(state.get("booking_id", ""))
-        if not booking:
+    def _confirm(self, call, booking_id):
+        if not booking_id:
             return "There's no held booking to confirm yet."
-        if booking["status"] != "HELD":
-            return f"Booking {booking['booking_id']} is already {booking['status']}."
-        if booking["policy_flags"]:
-            return (f"Booking {booking['booking_id']} is outside the travel policy ("
-                    + "; ".join(booking["policy_flags"]) + "). I can confirm it once your manager has approved it.")
-        booking["status"] = "CONFIRMED"
-        return "\n".join([f"Booking **{booking['booking_id']}** is confirmed: "
-                          f"{money(booking['total'], booking['currency'])} (indicative).", "", *_terms(booking)])
+        result = call("confirm_booking", booking_id=booking_id)
+        if "error" in result:
+            if result.get("code", "").startswith(("APPROVAL", "MANAGER")):
+                return (f"I can't confirm {booking_id} yet: {result['error']} Press **Approve and confirm** in the "
+                        "itinerary panel first.")
+            return f"I couldn't confirm {booking_id}: {result['error']}"
+        booking = call("get_booking", booking_id=booking_id)
+        lines = [f"Booking **{booking_id}** is confirmed: {money(result['total'], result['currency'])} (indicative).", ""]
+        for i in booking["items"]:
+            lines.append(f"- **{i['type'].title()}:** " + (_terms_flight(i) if i["type"] == "flight" else _terms_hotel(i)))
+        return "\n".join(lines)
 
+    def _cancel(self, call, booking_id):
+        if not booking_id:
+            return "There's no booking to cancel."
+        preview = call("preview_refund", booking_id=booking_id)
+        result = call("cancel_booking", booking_id=booking_id)
+        if "error" in result:
+            amount = money(preview.get("refund_total", 0), preview.get("currency", ""))
+            return (f"If you cancel {booking_id} today you'd get back {amount} (indicative). I can't cancel it yet: "
+                    f"{result['error']}")
+        return f"Booking **{booking_id}** is cancelled. Refund: **{money(result['refund_total'], result['currency'])}** (indicative)."
 
-def _terms(booking):
-    lines = []
-    for it in booking["items"]:
-        if it["type"] == "flight":
-            if it["refundable"]:
-                lines.append("- **Flight:** Refundable. Full refund if you cancel before departure. "
-                             "Changes are free, plus any fare difference.")
-            else:
-                lines.append(f"- **Flight:** Non-refundable. Changes cost {money(it['change_fee'], it['currency'])} "
-                             "plus any fare difference.")
+    # Disruption and recovery.
+
+    def _disruption(self, call, booking_id):
+        if not booking_id:
+            return "Which booking was affected?"
+        call("get_booking", booking_id=booking_id)
+        plan = call("get_disruption_event", booking_id=booking_id)
+        if "error" in plan:
+            return plan["error"]
+        if not plan.get("event"):
+            return plan.get("message", "There's no disruption on this booking.")
+        policy = call("search_travel_policies", query="airline cancels flight free rebooking full refund hotel arrival date")
+        ev, cur = plan["event"], plan["currency"]
+        lines = [f"⚠️ **Simulated event:** the airline cancelled {plan['original_flight']['flight_number']} on "
+                 f"{ev['flight_date']} (notified {ev['notified_at_local'].replace('T', ' ')} local time).", "",
+                 f"{plan['rule']}"]
+        sources = sorted({p["source"].rsplit("/", 1)[-1] for p in policy.get("passages", [])})
+        if sources:
+            lines.append(f"Source: {', '.join(sources)}.")
+        if not plan["options"]:
+            lines.append("\nThere's no replacement with seats on this route today or tomorrow.")
         else:
-            until = it.get("free_cancellation_until")
-            if until:
-                lines.append(f"- **Hotel:** Free cancellation until {day_month(date.fromisoformat(until))}, "
-                             "then non-refundable.")
-            else:
-                lines.append("- **Hotel:** Non-refundable.")
-    return lines
+            lines += ["", "| Replacement | Departs | Arrives | Hotel | Fare terms (inventory) | Net additional expense |",
+                      "| - | - | - | - | - | - |"]
+            for o in plan["options"]:
+                terms = "Refundable" if o["fare_terms"]["refundable"] else \
+                    f"Non-refundable, change fee {money(o['fare_terms']['change_fee'], o['fare_terms']['currency'])}"
+                lines.append(f"| {o['flight_number']} | {o['date']} {o['depart']} | {o['arrival_date']} {o['arrive']} | "
+                             f"{o['hotel']['note']} | {terms} | {money(o['costs']['net_additional_expense'], cur)} |")
+            best = plan["options"][plan["recommended_index"]]
+            lines += ["", f"I recommend **{best['flight_number']}** on {best['date']}: {best['hotel']['note']} "
+                          f"The net additional expense is **{money(best['costs']['net_additional_expense'], cur)}**. "
+                          "The fare difference and change fee are waived.",
+                      f"Alternatively, a full refund returns {money(plan['refund_option']['flight_refund'], plan['refund_option']['flight_refund_currency'])} "
+                      f"for the flight, with a net additional expense of {money(plan['refund_option']['costs']['net_additional_expense'], cur)} on the hotel.",
+                      "", f"_{plan['options'][0]['fare_terms']['note']}_",
+                      "To go ahead, choose the replacement and press **Approve rebooking** in the Disruption recovery view."]
+        return "\n".join(lines)
 
-
-def _cabin_allowed(cabin, traveler, duration_min):
-    """Corporate travel policy: business only for business_over_6h, on flights over 360 minutes."""
-    if cabin == "economy":
-        return True
-    return traveler.get("cabin_policy") == "business_over_6h" and int(duration_min) > 360
-
-
-def _budget(amount, budget):
-    if not budget:
-        return "–"
-    return "Within" if amount <= budget else "Over budget"
-
-
-def _recommend_flight(flights, req):
-    pool = [f for f in flights if f["available"]]
-    pool = [f for f in pool if f["within_policy"]] or pool
-    if req["refundable_flight"]:
-        pool = [f for f in pool if f["refundable"]] or pool
-    if req["flight_budget"]:
-        pool = [f for f in pool if f["converted"] <= req["flight_budget"]] or pool
-    pool = [f for f in pool if f["stops"] == 0] or pool
-    return min(pool, key=lambda f: f["converted"], default=None)
-
-
-def _recommend_hotel(hotels, req):
-    pool = [h for h in hotels if h["within_cap"]] or hotels
-    if req["hotel_budget"]:
-        pool = [h for h in pool if h["nightly_converted"] <= req["hotel_budget"]] or pool
-    return min(pool, key=lambda h: h["nightly_converted"], default=None)
+    def _rebook(self, call, text, booking_id):
+        m = re.search(r"\b(FL-[A-Z]{3}-[A-Z]{3}-\d+)\b.*?(\d{4}-\d{2}-\d{2})", text)
+        if not m or not booking_id:
+            return "Which booking, flight and date should I rebook?"
+        result = call("execute_rebooking", booking_id=booking_id, flight_id=m.group(1), flight_date=m.group(2))
+        if "error" in result:
+            return f"I couldn't rebook {booking_id}: {result['error']}"
+        booking = call("get_booking", booking_id=booking_id)
+        flight = next(i for i in booking["items"] if i["type"] == "flight")
+        return "\n".join([
+            f"Booking **{booking_id}** is rebooked onto **{flight['flight_id']}** on {flight['date']} and stays "
+            f"{booking['status']}.", "",
+            f"- Hotel: {result['hotel']['note']}",
+            f"- Net additional expense: **{money(result['net_additional_expense'], booking['currency'])}** (indicative)",
+            f"- New fare terms: {_terms_flight(flight)}", "", f"_{result['fare_terms']['note']} {result['label']}_"])
 
 
 def _amount(pattern, text):
@@ -302,23 +274,23 @@ def _amount(pattern, text):
     return float(m.group(1).replace(",", "")) if m else 0.0
 
 
-def _parse_request(text, traveler):
+def _parse_request(text):
+    """Read the trip request built by prompts.trip_request_text (or similar wording)."""
     route = re.search(r"\bfrom\s+([a-z]{3})\s+to\s+([a-z]{3})\b", text, re.IGNORECASE)
-    origin = route.group(1).upper() if route else traveler["home_airport"]
-    destination = route.group(2).upper() if route else ""
     dates = re.findall(r"\d{4}-\d{2}-\d{2}", text)
     nights = re.search(r"(\d+)\s+nights?", text, re.IGNORECASE)
     city = re.search(r"hotel in\s+([A-Z]{3})\b", text)
-    lowered = text.lower()
-    area = next((a for a in HOTEL_AREAS[1:] if a.lower() in lowered), "Any")
     cabin = re.search(r"\b(economy|business) flight", text, re.IGNORECASE)
-    return {"origin": origin, "destination": destination,
-            "cabin": cabin.group(1).lower() if cabin else "economy",
+    lowered = text.lower()
+    destination = route.group(2).upper() if route else ""
+    return {"origin": route.group(1).upper() if route else "", "destination": destination,
             "depart": date.fromisoformat(dates[0]) if dates else None,
             "nights": int(nights.group(1)) if nights else 1,
             "city": city.group(1) if city else city_for_airport(destination),
-            "area": area,
+            "area": next((a for a in HOTEL_AREAS[1:] if a.lower() in lowered), "Any"),
+            "cabin": cabin.group(1).lower() if cabin else "economy",
             "flight_budget": _amount(r"flight budget is\s+[a-z]{3}\s+([\d,.]+)", text),
             "hotel_budget": _amount(r"hotel budget is\s+[a-z]{3}\s+([\d,.]+)", text),
+            "trip_budget": _amount(r"trip budget is\s+[a-z]{3}\s+([\d,.]+)", text),
             "refundable_flight": "refundable flight" in lowered,
             "free_cancellation": "free hotel cancellation" in lowered or "free cancellation" in lowered}

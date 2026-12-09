@@ -6,6 +6,25 @@ from datetime import date, timedelta
 
 CONFIRM_MESSAGE = "Yes, please confirm this booking"
 
+
+# Messages the app's buttons send to the agent. They name the booking so the real agent can act on them.
+def confirm_message(booking_id):
+    return f"I approved booking {booking_id} in the TripPilot app. Yes, please confirm this booking."
+
+
+def hold_option_message(label):
+    return f"Hold the {label} option from the comparison."
+
+
+def disruption_message(booking_id):
+    return (f"SIMULATED EVENT: the airline cancelled the flight on my booking {booking_id}. "
+            "What are my options? Check the policy, try to keep my hotel, and show the net additional expense.")
+
+
+def rebook_message(booking_id, flight_id, flight_date):
+    return (f"I approved the replacement in the TripPilot app. Please rebook {booking_id} onto "
+            f"{flight_id} on {flight_date}.")
+
 # hold_booking creates IDs like BK-1A2B3C4D (uuid4 hex, upper case).
 BOOKING_ID_RE = re.compile(r"\bBK-[0-9A-F]{8}\b")
 
@@ -23,9 +42,10 @@ def city_for_airport(code: str) -> str:
     return AIRPORT_CITY.get(code, code)
 
 
-def with_traveller(prompt: str, traveler_id: str) -> str:
+def with_traveller(prompt: str, traveler_id: str, lang: str = "en") -> str:
     """The agent only uses actor_id for memory, so the model is told the traveller in the prompt."""
-    return f"Traveller ID: {traveler_id}.\n{prompt}"
+    language = " Reply in Arabic." if lang == "ar" else ""
+    return f"Traveller ID: {traveler_id}.{language}\n{prompt}"
 
 
 def strip_traveller(prompt: str) -> str:
@@ -46,6 +66,7 @@ class TripRequest:
     cabin: str = "economy"
     flight_budget: float = 0.0
     hotel_budget: float = 0.0
+    trip_budget: float = 0.0
     area: str = "Any"
     free_cancellation: bool = False
     refundable_flight: bool = False
@@ -69,9 +90,11 @@ def trip_request_text(req: TripRequest) -> str:
         parts.append(f"My flight budget is {req.currency} {req.flight_budget:,.0f} in total.")
     if req.hotel_budget > 0:
         parts.append(f"My hotel budget is {req.currency} {req.hotel_budget:,.0f} per night.")
+    if req.trip_budget > 0:
+        parts.append(f"My total trip budget is {req.currency} {req.trip_budget:,.0f}.")
     if req.refundable_flight:
         parts.append("I want a refundable flight.")
     if req.free_cancellation:
         parts.append("I want free hotel cancellation.")
-    parts.append(f"Show prices in {req.currency}.")
+    parts.append(f"Compare the cheapest, balanced and flexible options and show prices in {req.currency}.")
     return " ".join(parts)

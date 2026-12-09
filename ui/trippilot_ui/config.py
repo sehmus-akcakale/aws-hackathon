@@ -6,12 +6,12 @@ from pathlib import Path
 
 BACKENDS = ("mock", "agentcore")
 
-# The demo selector in the sidebar. These are the four seeded workshop travellers.
-TRAVELER_IDS = ("TRV-01", "TRV-02", "TRV-03", "TRV-04")
-
 PARAMETER_PREFIX = "/app/workshop/trippilot"
 
-SEED_DIR = Path(__file__).resolve().parents[2] / "future-vision-setup" / "trippilot-extracted"
+REPO_DIR = Path(__file__).resolve().parents[2]
+SEED_DIR = REPO_DIR / "future-vision-setup" / "trippilot-extracted"
+# The shared backend code (trippilot_core) lives in the Lambda folder, so mock mode runs the same logic.
+CORE_DIR = REPO_DIR / "AgentCoreProject" / "lambda_functions" / "trippilot"
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,7 @@ class Settings:
     backend: str
     runtime_arn: str
     region: str
+    tools_function: str = "workshop-trippilot-tools"
 
 
 def load_settings(env=None) -> Settings:
@@ -30,4 +31,5 @@ def load_settings(env=None) -> Settings:
     if backend == "agentcore" and not runtime_arn:
         raise ValueError("TRIPPILOT_AGENT_RUNTIME_ARN is required when TRIPPILOT_BACKEND=agentcore")
     region = env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or "us-west-2"
-    return Settings(backend=backend, runtime_arn=runtime_arn, region=region)
+    tools_function = env.get("TRIPPILOT_TOOLS_FUNCTION", "").strip() or "workshop-trippilot-tools"
+    return Settings(backend=backend, runtime_arn=runtime_arn, region=region, tools_function=tools_function)

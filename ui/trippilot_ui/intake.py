@@ -9,34 +9,33 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+from .i18n import fmt_date, t
 from .prompts import HOTEL_AREAS, TripRequest
 
 FIELDS = ("traveler_id", "origin", "destination", "depart", "nights", "cabin", "flight_budget",
-          "hotel_budget", "area", "refundable_flight", "free_cancellation")
+          "hotel_budget", "trip_budget", "area", "refundable_flight", "free_cancellation")
+BUDGET_FIELDS = ("flight_budget", "hotel_budget", "trip_budget")
 
-LABELS = {"traveler_id": "Traveller ID", "origin": "From", "destination": "To", "depart": "Departure",
-          "nights": "Nights", "cabin": "Cabin", "flight_budget": "Flight budget", "hotel_budget": "Hotel budget",
-          "area": "Hotel area", "refundable_flight": "Refundable flight", "free_cancellation": "Free hotel cancellation"}
 
-GREETING = (
-    "Hi, I'm TripPilot. To plan your trip I need:\n\n"
-    "1. Your traveller ID\n"
-    "2. Where you're flying from and to\n"
-    "3. Your departure date and the number of nights\n"
-    "4. Your cabin: economy or business\n"
-    "5. Your flight budget and your hotel budget per night\n"
-    "6. Where you'd like to stay: city centre, business district, old town, waterfront, airport, or anywhere\n"
-    "7. Whether you need a refundable flight and free hotel cancellation\n\n"
-    "Answer in one message or a bit at a time, for example: *TRV-01, Dubai to London on 14 March for "
-    "3 nights, economy, flight budget 1000, hotel budget 250 a night, city centre, refundable flight, "
-    "free cancellation.*"
-)
+
+def label(field: str, lang: str = "en") -> str:
+    return t(f"f_{field}", lang)
+
+
+def greeting(lang: str = "en") -> str:
+    return t("greeting", lang)
+
 
 # City names to the airport codes used in the workshop data.
 CITY_AIRPORTS = {"dubai": "DXB", "london": "LHR", "heathrow": "LHR", "paris": "CDG", "new york": "JFK",
                  "singapore": "SIN", "riyadh": "RUH", "jeddah": "JED", "doha": "DOH", "abu dhabi": "AUH",
                  "amsterdam": "AMS", "frankfurt": "FRA", "madrid": "MAD", "istanbul": "IST", "mumbai": "BOM",
-                 "bombay": "BOM", "cairo": "CAI"}
+                 "bombay": "BOM", "cairo": "CAI",
+                 # Arabic names
+                 "دبي": "DXB", "لندن": "LHR", "باريس": "CDG", "نيويورك": "JFK", "سنغافورة": "SIN",
+                 "الرياض": "RUH", "جدة": "JED", "الدوحة": "DOH", "أبوظبي": "AUH", "أبو ظبي": "AUH",
+                 "أمستردام": "AMS", "فرانكفورت": "FRA", "مدريد": "MAD", "إسطنبول": "IST", "مومباي": "BOM",
+                 "القاهرة": "CAI"}
 KNOWN_AIRPORTS = set(CITY_AIRPORTS.values())
 _NOT_AIRPORTS = {"THE", "AND", "FOR", "ANY", "YES", "TRV", "USD", "AED", "GBP", "EUR", "SAR", "SGD", "QAR",
                  "INR", "EGP", "TRY", "MAR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC", "JAN",
@@ -47,13 +46,23 @@ MONTHS = {m: i + 1 for i, m in enumerate(
      "november", "december"))}
 MONTHS.update({m[:3]: i for m, i in list(MONTHS.items())})
 MONTHS["sept"] = 9
+MONTHS.update({m: i + 1 for i, m in enumerate(
+    ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"))})
+_MONTH_RE = "(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\.?"
 
 # After "flight budget": optional "is", "of", "max" and a currency code, then the number.
 _AMOUNT = r"\s*(?:is|of|:|=|-|around|about|max(?:imum)?|under|up to)?\s*(?:[A-Za-z]{3}\s*)?(\d[\d,]*)"
 
-_YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|please|ok|okay|i do|required|needed|definitely)\b", re.I)
-_NO = re.compile(r"^\s*(n|no|nope|not needed|not required|don'?t|do not|no need|not really)\b", re.I)
-_NONE = re.compile(r"\b(no budget|none|no limit|unlimited|any|doesn'?t matter|no preference)\b", re.I)
+_YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|please|ok|okay|i do|required|needed|definitely|نعم|أجل|بالتأكيد|طبعا|طبعاً)(?:\b|$)", re.I)
+_NO = re.compile(r"^\s*(n|no|nope|not needed|not required|don'?t|do not|no need|not really|لا|كلا)(?:\b|$)", re.I)
+_NONE = re.compile(r"\b(no budget|none|no limit|unlimited|any|doesn'?t matter|no preference)\b|بدون ميزانية|لا توجد ميزانية|بلا ميزانية", re.I)
+_ANYWHERE_AR = re.compile(r"أي مكان|لا يهم")
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def normalise(text: str) -> str:
+    """Arabic-Indic digits to ASCII, so "٣" reads as 3."""
+    return text.translate(_ARABIC_DIGITS)
 
 
 @dataclass
@@ -73,16 +82,17 @@ class Intake:
     def complete(self) -> bool:
         return not missing(self.answers)
 
-    def handle(self, text: str, get_traveler, today: date | None = None) -> str:
+    def handle(self, text: str, get_traveler, today: date | None = None, lang: str = "en") -> str:
         """Record what the message answers and return the next question, or a summary when complete.
 
         get_traveler(traveler_id) returns the stored profile or None. It may raise; the caller shows the error.
         """
         today = today or date.today()
+        text = normalise(text)
         found = extract(text, self.asking, today)
         notes = []
         if (self.asking == "origin" and "origin" not in found and self.traveler
-                and re.match(r"\s*(home|yes|same|usual|my home)", text, re.I)):
+                and (re.match(r"\s*(home|yes|same|usual|my home)", text, re.I) or _YES.match(text))):
             found["origin"] = self.traveler["home_airport"]
         if "traveler_id" in found:
             traveler_id = found.pop("traveler_id")
@@ -91,66 +101,59 @@ class Intake:
                 self.traveler, self.answers["traveler_id"] = traveler, traveler_id
                 found["traveler_id"] = traveler_id
             else:
-                notes.append(f"I couldn't find traveller {traveler_id}.")
+                notes.append(t("traveller_not_found", lang, id=traveler_id))
         if "depart" in found and found["depart"] < today:
-            notes.append(f"{display('depart', found.pop('depart'))} has already passed.")
+            notes.append(t("date_passed", lang, date=display("depart", found.pop("depart"), lang=lang)))
         if "nights" in found and not 1 <= found["nights"] <= 30:
-            notes.append("The stay has to be between 1 and 30 nights.")
+            notes.append(t("nights_range", lang))
             found.pop("nights")
         self.answers.update(found)
 
-        got = [f"{LABELS[f].lower()} {display(f, found[f], self.currency)}" for f in FIELDS if f in found]
+        got = [f"{label(f, lang)}: {display(f, found[f], self.currency, lang)}" for f in FIELDS if f in found]
         parts = []
         if got:
-            parts.append("Got it: " + "; ".join(got) + ".")
+            parts.append(t("got_it", lang, items="; ".join(got)))
         parts += notes
         todo = missing(self.answers)
         if not todo:
             self.asking = None
-            parts.append("That's everything I need. I'm searching flights and hotels now.")
+            parts.append(t("all_set", lang))
             return "\n\n".join(parts)
         if not got and not notes:
-            parts.append("Sorry, I didn't catch that.")
+            parts.append(t("didnt_catch", lang))
         self.asking = todo[0]
-        parts.append(question(todo[0], self.currency, (self.traveler or {}).get("home_airport", "")))
+        parts.append(question(todo[0], self.currency, (self.traveler or {}).get("home_airport", ""), lang))
         return "\n\n".join(parts)
 
     def trip_request(self) -> TripRequest:
         return to_trip_request(self.answers, self.currency or "USD")
 
 
-def question(field: str, currency: str = "", home_airport: str = "") -> str:
-    cur = f" ({currency})" if currency else ""
-    return {
-        "traveler_id": "What's your traveller ID? It looks like TRV-01.",
-        "origin": "Where are you flying from?" + (f" Your home airport is {home_airport}." if home_airport else ""),
-        "destination": "Where are you flying to?",
-        "depart": "What date do you want to fly? For example 14 March 2027.",
-        "nights": "How many nights do you need the hotel?",
-        "cabin": "Economy or business?",
-        "flight_budget": f"What's your flight budget in total{cur}? Say \"no budget\" if there isn't one.",
-        "hotel_budget": f"What's your hotel budget per night{cur}? Say \"no budget\" if there isn't one.",
-        "area": "Where would you like to stay: city centre, business district, old town, waterfront, airport, or anywhere?",
-        "refundable_flight": "Do you need a refundable flight? Yes or no.",
-        "free_cancellation": "Do you need free hotel cancellation? Yes or no.",
-    }[field]
+def question(field: str, currency: str = "", home_airport: str = "", lang: str = "en") -> str:
+    if field == "origin" and home_airport:
+        return t("q_origin_home", lang, home=home_airport)
+    if field in BUDGET_FIELDS:
+        return t(f"q_{field}", lang, cur=f" ({currency})" if currency else "")
+    return t(f"q_{field}", lang)
 
 
 def missing(answers: dict) -> list[str]:
     return [f for f in FIELDS if f not in answers]
 
 
-def display(field: str, value, currency: str = "") -> str:
+def display(field: str, value, currency: str = "", lang: str = "en") -> str:
     if field == "depart":
-        return f"{value.strftime('%a')} {value.day} {value.strftime('%b %Y')}"
-    if field in ("flight_budget", "hotel_budget"):
+        return fmt_date(value, lang)
+    if field in BUDGET_FIELDS:
         if not value:
-            return "No budget"
-        return f"{currency} {value:,.0f}".strip() + (" / night" if field == "hotel_budget" else "")
+            return t("no_budget", lang)
+        return f"{currency} {value:,.0f}".strip() + (f" {t('per_night', lang)}" if field == "hotel_budget" else "")
     if field in ("refundable_flight", "free_cancellation"):
-        return "Yes" if value else "No"
+        return t("yes" if value else "no", lang)
     if field == "cabin":
-        return str(value).title()
+        return t(f"cabin_{value}", lang)
+    if field == "area":
+        return t(f"area_{value}", lang)
     return str(value)
 
 
@@ -158,6 +161,7 @@ def to_trip_request(answers: dict, currency: str) -> TripRequest:
     return TripRequest(origin=answers["origin"], destination=answers["destination"], depart=answers["depart"],
                        nights=answers["nights"], currency=currency, cabin=answers["cabin"],
                        flight_budget=float(answers["flight_budget"]), hotel_budget=float(answers["hotel_budget"]),
+                       trip_budget=float(answers["trip_budget"]),
                        area=answers["area"], free_cancellation=answers["free_cancellation"],
                        refundable_flight=answers["refundable_flight"])
 
@@ -181,40 +185,55 @@ def extract(text: str, asking: str | None = None, today: date | None = None) -> 
     if d:
         found["depart"] = d
 
-    m = re.search(r"\b(\d{1,2})\s*nights?\b", text, re.I)
+    m = re.search(r"\b(\d{1,2})\s*(?:nights?\b|ليال[يٍ]?|ليلة)", text, re.I)
     if m:
         found["nights"] = int(m.group(1))
 
     m = re.search(r"\b(economy|eco|business)\b(?!\s+(?:district|trip|meeting|travel))", text, re.I)
     if m:
         found["cabin"] = "economy" if m.group(1).lower().startswith("eco") else "business"
+    elif re.search(r"اقتصادي", text):
+        found["cabin"] = "economy"
+    elif re.search(r"رجال الأعمال|درجة الأعمال", text) and "حي الأعمال" not in text.replace("درجة رجال الأعمال", ""):
+        found["cabin"] = "business"
 
-    v = _amount(text, (rf"flights?\s+budget{_AMOUNT}", r"budget\s+(?:for|of)\s+(?:the\s+)?flights?[^\d]{0,10}(\d[\d,]*)",
+    v = _amount(text, (rf"flights?\s+budget{_AMOUNT}", r"ميزانية\s+(?:ال)?طيران\D{0,12}(\d[\d,]*)", r"budget\s+(?:for|of)\s+(?:the\s+)?flights?[^\d]{0,10}(\d[\d,]*)",
                        r"(\d[\d,]*)\s*(?:[A-Za-z]{3}\s+)?(?:for|on)\s+(?:the\s+)?flights?\b"))
     if v is not None:
         found["flight_budget"] = v
-    elif re.search(r"\bno\s+flight\s+budget\b", text, re.I):
+    elif re.search(r"\bno\s+flight\s+budget\b|بدون ميزانية (?:لل|ل)طيران", text, re.I):
         found["flight_budget"] = 0.0
 
-    v = _amount(text, (rf"hotel\s+budget{_AMOUNT}", r"budget\s+(?:for|of)\s+(?:the\s+)?hotels?[^\d]{0,10}(\d[\d,]*)",
+    v = _amount(text, (rf"hotel\s+budget{_AMOUNT}", r"ميزانية\s+(?:ال)?فندق\D{0,12}(\d[\d,]*)", r"budget\s+(?:for|of)\s+(?:the\s+)?hotels?[^\d]{0,10}(\d[\d,]*)",
                        r"(\d[\d,]*)\s*(?:[A-Za-z]{3}\s+)?(?:a|per|/)\s*night\b", r"(\d[\d,]*)\s*(?:[A-Za-z]{3}\s+)?for\s+(?:the\s+)?hotel\b"))
     if v is not None:
         found["hotel_budget"] = v
-    elif re.search(r"\bno\s+hotel\s+budget\b", text, re.I):
+    elif re.search(r"\bno\s+hotel\s+budget\b|بدون ميزانية (?:لل|ل)فندق", text, re.I):
         found["hotel_budget"] = 0.0
+
+    v = _amount(text, (rf"(?:trip|total)\s+budget{_AMOUNT}", r"budget\s+(?:for|of)\s+(?:the\s+)?(?:whole\s+)?trip[^\d]{0,10}(\d[\d,]*)",
+                       r"(\d[\d,]*)\s*(?:[A-Za-z]{3}\s+)?for\s+the\s+(?:whole\s+)?trip\b", r"ميزانية\s+(?:ال)?رحلة\D{0,12}(\d[\d,]*)"))
+    if v is not None:
+        found["trip_budget"] = v
+    elif re.search(r"\bno\s+(?:trip|total)\s+budget\b", text, re.I):
+        found["trip_budget"] = 0.0
 
     area = _area(text)
     if area:
         found["area"] = area
 
-    if re.search(r"\b(non[- ]?refundable|no\s+refund|(?:no|not|don'?t|doesn'?t)\b[\w\s']{0,12}\brefundable)", text, re.I):
+    if re.search(r"\b(non[- ]?refundable|no\s+refund|(?:no|not|don'?t|doesn'?t)\b[\w\s']{0,12}\brefundable)|غير قابلة? للاسترداد", text, re.I):
         found["refundable_flight"] = False
-    elif re.search(r"\brefundable\b", text, re.I):
+    elif re.search(r"\brefundable\b|قابلة? للاسترداد", text, re.I):
         found["refundable_flight"] = True
 
     if re.search(r"\b(?:no|not|don'?t|doesn'?t|without)\b[\w\s']{0,12}free\s+(?:hotel\s+)?cancel", text, re.I):
         found["free_cancellation"] = False
     elif re.search(r"\bfree\s+(?:hotel\s+)?cancel", text, re.I):
+        found["free_cancellation"] = True
+    if re.search(r"(?:بدون|لا أحتاج|لا داعي)\s+(?:إلى\s+)?(?:ال)?إلغاء", text):
+        found["free_cancellation"] = False
+    elif re.search(r"إلغاء مجاني", text):
         found["free_cancellation"] = True
 
     if asking and asking not in found:
@@ -234,13 +253,13 @@ def _short_answer(field, text, today):
     if field == "nights":
         m = re.fullmatch(r"(\d{1,2})", t)
         return int(m.group(1)) if m else None
-    if field in ("flight_budget", "hotel_budget"):
+    if field in BUDGET_FIELDS:
         if _NONE.search(t) or _NO.match(t):
             return 0.0
         m = re.search(r"(\d[\d,]*(?:\.\d+)?)", t)
         return float(m.group(1).replace(",", "")) if m else None
     if field == "area":
-        return "Any" if re.search(r"\b(any|anywhere|doesn'?t matter|no preference)\b", t, re.I) else None
+        return "Any" if (re.search(r"\b(any|anywhere|doesn'?t matter|no preference)\b", t, re.I) or _ANYWHERE_AR.search(t)) else None
     if field in ("refundable_flight", "free_cancellation"):
         if _NO.match(t):
             return False
@@ -285,6 +304,10 @@ def _route(text):
         origin = origin or _place(m.group(1))
     for m in re.finditer(r"\bto\s+(\w[\w ]*)", text, re.I):
         destination = destination or _place(m.group(1))
+    for m in re.finditer(r"(?:^|\s)من\s+(\w[\w ]*)", text):
+        origin = origin or _place(m.group(1))
+    for m in re.finditer(r"(?:^|\s)(?:إلى|الى)\s+(\w[\w ]*)", text):
+        destination = destination or _place(m.group(1))
     # "DXB-LHR", "DXB -> LHR", "Dubai → London"
     for m in re.finditer(r"([A-Za-z]+(?: [A-Za-z]+)?)\s*(?:→|->|-)\s*([A-Za-z][\w ]*)", text):
         o, d = _place_before(m.group(1).split()), _place(m.group(2))
@@ -306,7 +329,7 @@ def _date(text, today):
     m = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text)
     if m:
         return _valid(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-    month = r"(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?"
+    month = _MONTH_RE
     m = re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{month}(?:\s+(\d{{4}}))?\b", text, re.I)
     if m:
         day, mon, year = int(m.group(1)), MONTHS[m.group(2).lower()], m.group(3)
@@ -330,7 +353,14 @@ def _valid(y, m, d):
         return None
 
 
+_AREAS_AR = {"وسط المدينة": "City centre", "حي الأعمال": "Business district", "المدينة القديمة": "Old town",
+             "الواجهة البحرية": "Waterfront", "المطار": "Airport"}
+
+
 def _area(text):
+    for name, area in _AREAS_AR.items():
+        if name in text:
+            return area
     t = text.lower()
     if re.search(r"\b(city cent(?:re|er)|central|centre|center|downtown)\b", t):
         return "City centre"
