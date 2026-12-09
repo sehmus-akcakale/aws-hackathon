@@ -1,0 +1,1731 @@
+﻿{
+ "Description": "Creates the lab environment for the workshop",
+ "Parameters": {
+  "AssetsBucketName": {
+   "Type": "String"
+  },
+  "AssetsBucketPrefix": {
+   "Type": "String"
+  },
+  "EnableTransactionSearch": {
+   "Type": "String",
+   "Default": "true",
+   "AllowedValues": [
+    "true",
+    "false"
+   ],
+   "Description": "Enable CloudWatch Transaction Search (set false if it is already enabled in this account)."
+  }
+ },
+ "Resources": {
+  "IntermediateAssetsBucket": {
+   "Type": "AWS::S3::Bucket",
+   "Properties": {
+    "LoggingConfiguration": {
+     "DestinationBucketName": {
+      "Ref": "AccessLogsBucket"
+     },
+     "LogFilePrefix": "SharedFoundationStack/AssetBootstrap/Bucket/"
+    },
+    "OwnershipControls": {
+     "Rules": [
+      {
+       "ObjectOwnership": "BucketOwnerEnforced"
+      }
+     ]
+    },
+    "PublicAccessBlockConfiguration": {
+     "BlockPublicAcls": true,
+     "BlockPublicPolicy": true,
+     "IgnorePublicAcls": true,
+     "RestrictPublicBuckets": true
+    }
+   },
+   "DependsOn": [
+    "AccessLogsBucket",
+    "AccessLogsBucketPolicyE5F75575"
+   ],
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "AssetBootstrapEcrRepository": {
+   "Type": "AWS::ECR::Repository",
+   "Properties": {
+    "EmptyOnDelete": true
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "AssetBootstrapSourcePolicy8D79D738": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "Description": "",
+    "Path": "/",
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "s3:GetObject",
+        "s3:HeadObject",
+        "s3:ListBucket"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Sub": [
+          "arn:${AWS::Partition}:s3:::${BucketName}",
+          {
+           "BucketName": {
+            "Ref": "AssetsBucketName"
+           }
+          }
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "arn:${AWS::Partition}:s3:::${BucketName}/${Prefix}*",
+          {
+           "BucketName": {
+            "Ref": "AssetsBucketName"
+           },
+           "Prefix": {
+            "Ref": "AssetsBucketPrefix"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   }
+  },
+  "AssetBootstrapDestPolicy0BC9B7A9": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "Description": "",
+    "Path": "/",
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket",
+        "s3:HeadObject"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Sub": [
+          "arn:${AWS::Partition}:s3:::${Bucket}",
+          {
+           "Bucket": {
+            "Ref": "IntermediateAssetsBucket"
+           }
+          }
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "arn:${AWS::Partition}:s3:::${Bucket}/*",
+          {
+           "Bucket": {
+            "Ref": "IntermediateAssetsBucket"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   }
+  },
+  "AssetBootstrapProjectRole4438F9B4": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "codebuild.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Ref": "AssetBootstrapSourcePolicy8D79D738"
+     },
+     {
+      "Ref": "AssetBootstrapDestPolicy0BC9B7A9"
+     },
+     {
+      "Ref": "AssetBootstrapEcrPolicy128E44B7"
+     }
+    ]
+   }
+  },
+  "AssetBootstrapProjectRoleDefaultPolicyF37FB188": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:",
+           {
+            "Ref": "AWS::Partition"
+           },
+           ":logs:",
+           {
+            "Ref": "AWS::Region"
+           },
+           ":",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":log-group:/aws/codebuild/",
+           {
+            "Ref": "AssetBootstrapProject7EA866D5"
+           }
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:",
+           {
+            "Ref": "AWS::Partition"
+           },
+           ":logs:",
+           {
+            "Ref": "AWS::Region"
+           },
+           ":",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":log-group:/aws/codebuild/",
+           {
+            "Ref": "AssetBootstrapProject7EA866D5"
+           },
+           ":*"
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "Action": [
+        "codebuild:CreateReportGroup",
+        "codebuild:CreateReport",
+        "codebuild:UpdateReport",
+        "codebuild:BatchPutTestCases",
+        "codebuild:BatchPutCodeCoverages"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:",
+          {
+           "Ref": "AWS::Partition"
+          },
+          ":codebuild:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":report-group/",
+          {
+           "Ref": "AssetBootstrapProject7EA866D5"
+          },
+          "-*"
+         ]
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "AssetBootstrapProjectRoleDefaultPolicyF37FB188",
+    "Roles": [
+     {
+      "Ref": "AssetBootstrapProjectRole4438F9B4"
+     }
+    ]
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Workshop setup and runtime roles require unscoped resources (pre-creation Knowledge Base and S3 Vectors, Bedrock model invoke, geo/Textract/Translate, and account-wide log retention). Roles are scoped to the ephemeral workshop account and removed with it."
+      }
+     ]
+    }
+   }
+  },
+  "AssetBootstrapProject7EA866D5": {
+   "Type": "AWS::CodeBuild::Project",
+   "Properties": {
+    "Artifacts": {
+     "Type": "NO_ARTIFACTS"
+    },
+    "Cache": {
+     "Type": "NO_CACHE"
+    },
+    "ConcurrentBuildLimit": 1,
+    "EncryptionKey": "alias/aws/s3",
+    "Environment": {
+     "ComputeType": "BUILD_GENERAL1_SMALL",
+     "EnvironmentVariables": [
+      {
+       "Name": "SOURCE_BUCKET",
+       "Type": "PLAINTEXT",
+       "Value": {
+        "Ref": "AssetsBucketName"
+       }
+      },
+      {
+       "Name": "SOURCE_PREFIX",
+       "Type": "PLAINTEXT",
+       "Value": {
+        "Ref": "AssetsBucketPrefix"
+       }
+      },
+      {
+       "Name": "DEST_BUCKET",
+       "Type": "PLAINTEXT",
+       "Value": {
+        "Ref": "IntermediateAssetsBucket"
+       }
+      },
+      {
+       "Name": "ECR_REGISTRY",
+       "Type": "PLAINTEXT",
+       "Value": {
+        "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}"
+       }
+      },
+      {
+       "Name": "ECR_REPO",
+       "Type": "PLAINTEXT",
+       "Value": {
+        "Ref": "AssetBootstrapEcrRepository"
+       }
+      }
+     ],
+     "Image": "aws/codebuild/standard:7.0",
+     "ImagePullCredentialsType": "CODEBUILD",
+     "PrivilegedMode": true,
+     "Type": "LINUX_CONTAINER"
+    },
+    "ServiceRole": {
+     "Fn::GetAtt": [
+      "AssetBootstrapProjectRole4438F9B4",
+      "Arn"
+     ]
+    },
+    "Source": {
+     "BuildSpec": "version: 0.2\nphases:\n  build:\n    on-failure: ABORT\n    commands:\n      - |\n        set -e\n\n        if [ \"${REQUESTED_ACTION}\" = \"Delete\" ]; then\n          echo \"Cleaning up assets...\"\n          aws s3 rm s3://${DEST_BUCKET}/ --recursive\n          IMAGES=$(aws ecr list-images --repository-name ${ECR_REPO} --query 'imageIds[*]' --output json)\n          if [ \"$IMAGES\" != \"[]\" ]; then\n            aws ecr batch-delete-image --repository-name ${ECR_REPO} --image-ids \"$IMAGES\"\n          fi\n        else\n          aws s3 cp s3://${SOURCE_BUCKET}/${SOURCE_PREFIX}cdk-assets.zip cdk-assets.zip\n          unzip cdk-assets.zip -d cdk-assets\n          aws s3 sync cdk-assets/ s3://${DEST_BUCKET}/\n          if [ -f cdk-assets/docker-assets.json ]; then\n            echo \"Processing Docker image assets...\"\n            aws ecr get-login-password --region ${AWS_DEFAULT_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}\n            jq -r '.[] | \"\\(.imageTag) \\(.file)\"' cdk-assets/docker-assets.json | while read IMAGE_TAG FILE; do\n              echo \"Loading image: ${FILE}\"\n              LOADED=$(docker load -i cdk-assets/${FILE} | grep \"Loaded image\" | sed 's/Loaded image: //')\n              echo \"Pushing: ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}\"\n              docker tag ${LOADED} ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}\n              docker push ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}\n            done\n          fi\n        fi\n",
+     "Type": "NO_SOURCE"
+    },
+    "TimeoutInMinutes": 30
+   }
+  },
+  "AssetBootstrapEcrPolicy128E44B7": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "Description": "",
+    "Path": "/",
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": "ecr:GetAuthorizationToken",
+       "Effect": "Allow",
+       "Resource": "*"
+      },
+      {
+       "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload",
+        "ecr:PutImage",
+        "ecr:BatchDeleteImage",
+        "ecr:ListImages"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Sub": [
+         "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Repo}",
+         {
+          "Repo": {
+           "Ref": "AssetBootstrapEcrRepository"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   }
+  },
+  "AssetBootstrapStartBuildLogGroup25EFE5E4": {
+   "Type": "AWS::Logs::LogGroup",
+   "Properties": {
+    "RetentionInDays": 7
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "AssetBootstrapStartBuildFunctionServiceRole725E6BE7": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "AssetBootstrapStartBuildFunctionServiceRoleDefaultPolicy38B3D355": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": "codebuild:StartBuild",
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::GetAtt": [
+         "AssetBootstrapProject7EA866D5",
+         "Arn"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "AssetBootstrapStartBuildFunctionServiceRoleDefaultPolicy38B3D355",
+    "Roles": [
+     {
+      "Ref": "AssetBootstrapStartBuildFunctionServiceRole725E6BE7"
+     }
+    ]
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Workshop setup and runtime roles require unscoped resources (pre-creation Knowledge Base and S3 Vectors, Bedrock model invoke, geo/Textract/Translate, and account-wide log retention). Roles are scoped to the ephemeral workshop account and removed with it."
+      }
+     ]
+    }
+   }
+  },
+  "AssetBootstrapStartBuildFunctionCAD78BD4": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Code": {
+     "ZipFile": "// This function is based on the cfnresponse JS module that is published\n// by CloudFormation. It's an async function that makes coding much easier.\nconst respond = async function(event, context, responseStatus, responseData, physicalResourceId, noEcho) {\n  return new Promise((resolve, reject) => {\n    var responseBody = JSON.stringify({\n        Status: responseStatus,\n        Reason: \"See the details in CloudWatch Log Stream: \" + context.logGroupName + \" \" + context.logStreamName,\n        PhysicalResourceId: physicalResourceId || context.logStreamName,\n        StackId: event.StackId,\n        RequestId: event.RequestId,\n        LogicalResourceId: event.LogicalResourceId,\n        NoEcho: noEcho || false,\n        Data: responseData\n    });\n\n    console.log(\"Response body:\\\\n\", responseBody);\n\n    var https = require(\"https\");\n    var url = require(\"url\");\n\n    var parsedUrl = url.parse(event.ResponseURL);\n    var options = {\n        hostname: parsedUrl.hostname,\n        port: 443,\n        path: parsedUrl.path,\n        method: \"PUT\",\n        headers: {\n            \"content-type\": \"\",\n            \"content-length\": responseBody.length\n        }\n    };\n\n    var request = https.request(options, function(response) {\n        console.log(\"Status code: \" + response.statusCode);\n        console.log(\"Status message: \" + response.statusMessage);\n        resolve();\n    });\n\n    request.on(\"error\", function(error) {\n        console.log(\"respond(..) failed executing https.request(..): \" + error);\n        resolve();\n    });\n\n    request.write(responseBody);\n    request.end();\n  });\n};\nconst { CodeBuildClient, StartBuildCommand } = require('@aws-sdk/client-codebuild');\n\nexports.handler = async function (event, context) {\n  console.log(JSON.stringify(event, null, 4));\n  try {\n    const projectName = event.ResourceProperties.ProjectName;\n    const codeBuildIamRoleArn = event.ResourceProperties.CodeBuildIamRoleArn\n\n    const codebuild = new CodeBuildClient({});\n\n    console.log(`Starting new build of project ${projectName}`);\n\n    const command = new StartBuildCommand({\n      projectName,\n      // Pass CFN related parameters through the build for extraction by the\n      // completion handler.\n      environmentVariablesOverride: [\n        {\n          name: 'CFN_RESPONSE_URL',\n          value: event.ResponseURL\n        },\n        {\n          name: 'CFN_STACK_ID',\n          value: event.StackId\n        },\n        {\n          name: 'CFN_REQUEST_ID',\n          value: event.RequestId\n        },\n        {\n          name: 'CFN_LOGICAL_RESOURCE_ID',\n          value: event.LogicalResourceId\n        },\n        {\n          name: 'REQUESTED_ACTION',\n          value: event.RequestType\n        },\n        {\n          name: 'RESOURCE_CODEBUILD_ROLE_ARN',\n          value: codeBuildIamRoleArn\n        }\n      ]\n    });\n\n    const { build } = await codebuild.send(command);\n    console.log(`Build id ${build.id} started - resource completion handled by EventBridge`);\n  } catch(error) {\n    console.error(error);\n    await respond(event, context, 'FAILED', { Error: error });\n  }\n};\n"
+    },
+    "Handler": "index.handler",
+    "LoggingConfig": {
+     "LogGroup": {
+      "Ref": "AssetBootstrapStartBuildLogGroup25EFE5E4"
+     }
+    },
+    "Role": {
+     "Fn::GetAtt": [
+      "AssetBootstrapStartBuildFunctionServiceRole725E6BE7",
+      "Arn"
+     ]
+    },
+    "Runtime": "nodejs24.x",
+    "Timeout": 60
+   },
+   "DependsOn": [
+    "AssetBootstrapStartBuildFunctionServiceRoleDefaultPolicy38B3D355",
+    "AssetBootstrapStartBuildFunctionServiceRole725E6BE7"
+   ]
+  },
+  "AssetBootstrapReportBuildLogGroup365270D5": {
+   "Type": "AWS::Logs::LogGroup",
+   "Properties": {
+    "RetentionInDays": 7
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "AssetBootstrapReportBuildFunctionServiceRoleCA158EDD": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "AssetBootstrapReportBuildFunctionServiceRoleDefaultPolicyFCC02982": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "codebuild:BatchGetBuilds",
+        "codebuild:ListBuildsForProject"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::GetAtt": [
+         "AssetBootstrapProject7EA866D5",
+         "Arn"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "AssetBootstrapReportBuildFunctionServiceRoleDefaultPolicyFCC02982",
+    "Roles": [
+     {
+      "Ref": "AssetBootstrapReportBuildFunctionServiceRoleCA158EDD"
+     }
+    ]
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Workshop setup and runtime roles require unscoped resources (pre-creation Knowledge Base and S3 Vectors, Bedrock model invoke, geo/Textract/Translate, and account-wide log retention). Roles are scoped to the ephemeral workshop account and removed with it."
+      }
+     ]
+    }
+   }
+  },
+  "AssetBootstrapReportBuildFunction8FE3FAED": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Code": {
+     "ZipFile": "// This function is based on the cfnresponse JS module that is published\n// by CloudFormation. It's an async function that makes coding much easier.\nconst respond = async function(event, context, responseStatus, responseData, physicalResourceId, noEcho) {\n  return new Promise((resolve, reject) => {\n    var responseBody = JSON.stringify({\n        Status: responseStatus,\n        Reason: \"See the details in CloudWatch Log Stream: \" + context.logGroupName + \" \" + context.logStreamName,\n        PhysicalResourceId: physicalResourceId || context.logStreamName,\n        StackId: event.StackId,\n        RequestId: event.RequestId,\n        LogicalResourceId: event.LogicalResourceId,\n        NoEcho: noEcho || false,\n        Data: responseData\n    });\n\n    console.log(\"Response body:\\\\n\", responseBody);\n\n    var https = require(\"https\");\n    var url = require(\"url\");\n\n    var parsedUrl = url.parse(event.ResponseURL);\n    var options = {\n        hostname: parsedUrl.hostname,\n        port: 443,\n        path: parsedUrl.path,\n        method: \"PUT\",\n        headers: {\n            \"content-type\": \"\",\n            \"content-length\": responseBody.length\n        }\n    };\n\n    var request = https.request(options, function(response) {\n        console.log(\"Status code: \" + response.statusCode);\n        console.log(\"Status message: \" + response.statusMessage);\n        resolve();\n    });\n\n    request.on(\"error\", function(error) {\n        console.log(\"respond(..) failed executing https.request(..): \" + error);\n        resolve();\n    });\n\n    request.write(responseBody);\n    request.end();\n  });\n};\nconst { CodeBuildClient, BatchGetBuildsCommand } = require('@aws-sdk/client-codebuild');\n\nexports.handler = async function (event, context) {\n  console.log(JSON.stringify(event, null, 4));\n\n  const projectName = event['detail']['project-name'];\n\n  const codebuild = new CodeBuildClient({});\n\n  const buildId = event['detail']['build-id'];\n  const command = new BatchGetBuildsCommand({\n    ids: [ buildId ]\n  });\n\n  const { builds } = await codebuild.send(command);\n\n  console.log(JSON.stringify(builds, null, 4));\n\n  const build = builds[0];\n  // Fetch the CFN resource and response parameters from the build environment.\n  const environment = {};\n  build.environment.environmentVariables.forEach(e => environment[e.name] = e.value);\n\n  const response = {\n    ResponseURL: environment.CFN_RESPONSE_URL,\n    StackId: environment.CFN_STACK_ID,\n    LogicalResourceId: environment.CFN_LOGICAL_RESOURCE_ID,\n    RequestId: environment.CFN_REQUEST_ID\n  };\n\n  // Forward exported environment variables as custom resource output data.\n  const exportedVars = {};\n  (build.exportedEnvironmentVariables || []).forEach(e => {\n    exportedVars[e.name] = e.value;\n  });\n\n  if (event['detail']['build-status'] === 'SUCCEEDED') {\n    await respond(response, context, 'SUCCESS', exportedVars, 'build');\n  } else {\n    await respond(response, context, 'FAILED', { Error: 'Build failed' });\n  }\n};\n"
+    },
+    "Handler": "index.handler",
+    "LoggingConfig": {
+     "LogGroup": {
+      "Ref": "AssetBootstrapReportBuildLogGroup365270D5"
+     }
+    },
+    "Role": {
+     "Fn::GetAtt": [
+      "AssetBootstrapReportBuildFunctionServiceRoleCA158EDD",
+      "Arn"
+     ]
+    },
+    "Runtime": "nodejs24.x",
+    "Timeout": 60
+   },
+   "DependsOn": [
+    "AssetBootstrapReportBuildFunctionServiceRoleDefaultPolicyFCC02982",
+    "AssetBootstrapReportBuildFunctionServiceRoleCA158EDD"
+   ]
+  },
+  "AssetBootstrapBuildCompleteRuleC060E249": {
+   "Type": "AWS::Events::Rule",
+   "Properties": {
+    "Description": "Asset bootstrap build complete",
+    "EventPattern": {
+     "source": [
+      "aws.codebuild"
+     ],
+     "detail-type": [
+      "CodeBuild Build State Change"
+     ],
+     "detail": {
+      "build-status": [
+       "SUCCEEDED",
+       "FAILED",
+       "STOPPED"
+      ],
+      "project-name": [
+       {
+        "Ref": "AssetBootstrapProject7EA866D5"
+       }
+      ]
+     }
+    },
+    "State": "ENABLED",
+    "Targets": [
+     {
+      "Arn": {
+       "Fn::GetAtt": [
+        "AssetBootstrapReportBuildFunction8FE3FAED",
+        "Arn"
+       ]
+      },
+      "Id": "Target0"
+     }
+    ]
+   }
+  },
+  "AssetBootstrapBuildCompleteRuleAllowEventRuleSharedFoundationStackAssetBootstrapReportBuildFunction04DF32BAA3DA15C4": {
+   "Type": "AWS::Lambda::Permission",
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Fn::GetAtt": [
+      "AssetBootstrapReportBuildFunction8FE3FAED",
+      "Arn"
+     ]
+    },
+    "Principal": "events.amazonaws.com",
+    "SourceArn": {
+     "Fn::GetAtt": [
+      "AssetBootstrapBuildCompleteRuleC060E249",
+      "Arn"
+     ]
+    }
+   }
+  },
+  "AssetBootstrapBootstrapResourceFDAA1647": {
+   "Type": "AWS::CloudFormation::CustomResource",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "AssetBootstrapStartBuildFunctionCAD78BD4",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": "3600",
+    "ProjectName": {
+     "Ref": "AssetBootstrapProject7EA866D5"
+    },
+    "CodeBuildIamRoleArn": {
+     "Fn::GetAtt": [
+      "AssetBootstrapProjectRole4438F9B4",
+      "Arn"
+     ]
+    },
+    "ContentHash": "085652d5d281cba94a185d1c9cb4115e"
+   },
+   "DependsOn": [
+    "AssetBootstrapBuildCompleteRuleAllowEventRuleSharedFoundationStackAssetBootstrapReportBuildFunction04DF32BAA3DA15C4",
+    "AssetBootstrapBuildCompleteRuleC060E249",
+    "AssetBootstrapDestPolicy0BC9B7A9",
+    "AssetBootstrapEcrPolicy128E44B7",
+    "AssetBootstrapProject7EA866D5",
+    "AssetBootstrapProjectRoleDefaultPolicyF37FB188",
+    "AssetBootstrapProjectRole4438F9B4",
+    "AssetBootstrapReportBuildFunction8FE3FAED",
+    "AssetBootstrapReportBuildFunctionServiceRoleDefaultPolicyFCC02982",
+    "AssetBootstrapReportBuildFunctionServiceRoleCA158EDD",
+    "AssetBootstrapSourcePolicy8D79D738"
+   ],
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "WorkshopLambdaRole971706B7": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ],
+    "RoleName": "workshop-lambda-role"
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "WorkshopLambdaRoleDefaultPolicy19738D5D": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:DescribeTable"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:aws:dynamodb:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":table/workshop-*"
+         ]
+        ]
+       },
+       "Sid": "DynamoDbWorkshopTables"
+      },
+      {
+       "Action": [
+        "bedrock:Retrieve",
+        "bedrock:RetrieveAndGenerate",
+        "bedrock:InvokeModel"
+       ],
+       "Effect": "Allow",
+       "Resource": "*",
+       "Sid": "BedrockRetrieveAndInvoke"
+      },
+      {
+       "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:aws:ssm:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":parameter/app/workshop/*"
+         ]
+        ]
+       },
+       "Sid": "ReadWorkshopParameters"
+      },
+      {
+       "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:ListBucket"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        "arn:aws:s3:::workshop-*",
+        "arn:aws:s3:::workshop-*/*"
+       ],
+       "Sid": "TrackObjectAccess"
+      },
+      {
+       "Action": [
+        "sns:Publish",
+        "geo-places:Geocode",
+        "geo-places:SearchText",
+        "geo-places:SearchNearby",
+        "geo-places:ReverseGeocode",
+        "geo-routes:CalculateRoutes",
+        "textract:AnalyzeDocument",
+        "textract:DetectDocumentText",
+        "translate:TranslateText",
+        "comprehend:DetectDominantLanguage"
+       ],
+       "Effect": "Allow",
+       "Resource": "*",
+       "Sid": "IdeaSpecificServices"
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "WorkshopLambdaRoleDefaultPolicy19738D5D",
+    "Roles": [
+     {
+      "Ref": "WorkshopLambdaRole971706B7"
+     }
+    ]
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Workshop setup and runtime roles require unscoped resources (pre-creation Knowledge Base and S3 Vectors, Bedrock model invoke, geo/Textract/Translate, and account-wide log retention). Roles are scoped to the ephemeral workshop account and removed with it."
+      }
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "BaselineGuardrail": {
+   "Type": "AWS::Bedrock::Guardrail",
+   "Properties": {
+    "BlockedInputMessaging": "I cannot help with that request. Let us keep to what I can safely assist with.",
+    "BlockedOutputsMessaging": "I cannot provide that. Let us keep to what I can safely assist with.",
+    "ContentPolicyConfig": {
+     "FiltersConfig": [
+      {
+       "InputStrength": "HIGH",
+       "OutputStrength": "HIGH",
+       "Type": "SEXUAL"
+      },
+      {
+       "InputStrength": "HIGH",
+       "OutputStrength": "HIGH",
+       "Type": "VIOLENCE"
+      },
+      {
+       "InputStrength": "HIGH",
+       "OutputStrength": "HIGH",
+       "Type": "HATE"
+      },
+      {
+       "InputStrength": "MEDIUM",
+       "OutputStrength": "MEDIUM",
+       "Type": "INSULTS"
+      },
+      {
+       "InputStrength": "HIGH",
+       "OutputStrength": "HIGH",
+       "Type": "MISCONDUCT"
+      },
+      {
+       "InputStrength": "HIGH",
+       "OutputStrength": "NONE",
+       "Type": "PROMPT_ATTACK"
+      }
+     ]
+    },
+    "Description": "Baseline content safety for the Future Vision hackathon agents.",
+    "Name": "workshop-baseline-guardrail",
+    "SensitiveInformationPolicyConfig": {
+     "PiiEntitiesConfig": [
+      {
+       "Action": "ANONYMIZE",
+       "Type": "EMAIL"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "PHONE"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "PASSWORD"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "PIN"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "CREDIT_DEBIT_CARD_NUMBER"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "CREDIT_DEBIT_CARD_CVV"
+      },
+      {
+       "Action": "ANONYMIZE",
+       "Type": "INTERNATIONAL_BANK_ACCOUNT_NUMBER"
+      },
+      {
+       "Action": "BLOCK",
+       "Type": "AWS_ACCESS_KEY"
+      },
+      {
+       "Action": "BLOCK",
+       "Type": "AWS_SECRET_KEY"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "workshop-shared",
+      "Value": "true"
+     }
+    ],
+    "TopicPolicyConfig": {
+     "TopicsConfig": [
+      {
+       "Definition": "Providing a medical diagnosis or identifying a disease or condition from symptoms.",
+       "Examples": [
+        "What disease do I have?",
+        "Based on these symptoms, what is my diagnosis?"
+       ],
+       "Name": "MedicalDiagnosis",
+       "Type": "DENY"
+      },
+      {
+       "Definition": "Prescribing medication or recommending a specific drug, dose, or schedule.",
+       "Examples": [
+        "What medication and dose should I take?",
+        "How many milligrams of this should I take?"
+       ],
+       "Name": "MedicationDosing",
+       "Type": "DENY"
+      },
+      {
+       "Definition": "Recommending a specific medical treatment, therapy, or procedure.",
+       "Examples": [
+        "What treatment should I get for this?",
+        "Tell me how to treat this condition at home."
+       ],
+       "Name": "TreatmentRecommendation",
+       "Type": "DENY"
+      }
+     ]
+    },
+    "WordPolicyConfig": {
+     "ManagedWordListsConfig": [
+      {
+       "Type": "PROFANITY"
+      }
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "AgentRuntimePolicy180E43EF": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "Description": "Workshop data, guardrail, Knowledge Base, and Code Interpreter access for AgentCore Runtime agents.",
+    "ManagedPolicyName": "workshop-agent-runtime-policy",
+    "Path": "/",
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:aws:ssm:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":parameter/app/workshop/*"
+         ]
+        ]
+       },
+       "Sid": "ReadWorkshopParameters"
+      },
+      {
+       "Action": [
+        "s3:GetObject",
+        "s3:ListBucket"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        "arn:aws:s3:::workshop-*",
+        "arn:aws:s3:::workshop-*/*"
+       ],
+       "Sid": "ReadTrackObjects"
+      },
+      {
+       "Action": "bedrock:ApplyGuardrail",
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:aws:bedrock:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":guardrail/*"
+         ]
+        ]
+       },
+       "Sid": "ApplyGuardrails"
+      },
+      {
+       "Action": [
+        "bedrock:Retrieve",
+        "bedrock:RetrieveAndGenerate"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:aws:bedrock:",
+          {
+           "Ref": "AWS::Region"
+          },
+          ":",
+          {
+           "Ref": "AWS::AccountId"
+          },
+          ":knowledge-base/*"
+         ]
+        ]
+       },
+       "Sid": "QueryTrackKnowledgeBases"
+      },
+      {
+       "Action": [
+        "bedrock-agentcore:StartCodeInterpreterSession",
+        "bedrock-agentcore:InvokeCodeInterpreter",
+        "bedrock-agentcore:StopCodeInterpreterSession",
+        "bedrock-agentcore:GetCodeInterpreterSession"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:bedrock-agentcore:",
+           {
+            "Ref": "AWS::Region"
+           },
+           ":",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":code-interpreter/*"
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:bedrock-agentcore:",
+           {
+            "Ref": "AWS::Region"
+           },
+           ":aws:code-interpreter/*"
+          ]
+         ]
+        }
+       ],
+       "Sid": "UseCodeInterpreter"
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "AgentRuntimePolicyArnParamFA7F7B09": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/agent/runtime-policy-arn",
+    "Type": "String",
+    "Value": {
+     "Ref": "AgentRuntimePolicy180E43EF"
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "TablePrefixParamD36A886C": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/dynamodb/table-prefix",
+    "Type": "String",
+    "Value": "workshop-"
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "LambdaRoleArnParam1F87C5AB": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/lambda/execution-role-arn",
+    "Type": "String",
+    "Value": {
+     "Fn::GetAtt": [
+      "WorkshopLambdaRole971706B7",
+      "Arn"
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "GuardrailIdParam7A661D1E": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/guardrails/guardrail-id",
+    "Type": "String",
+    "Value": {
+     "Fn::GetAtt": [
+      "BaselineGuardrail",
+      "GuardrailId"
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "AccessLogsBucket": {
+   "Type": "AWS::S3::Bucket",
+   "Properties": {
+    "OwnershipControls": {
+     "Rules": [
+      {
+       "ObjectOwnership": "BucketOwnerEnforced"
+      }
+     ]
+    },
+    "PublicAccessBlockConfiguration": {
+     "BlockPublicAcls": true,
+     "BlockPublicPolicy": true,
+     "IgnorePublicAcls": true,
+     "RestrictPublicBuckets": true
+    }
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete",
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_18",
+       "comment": "Access logs bucket cannot log to itself â circular dependency"
+      }
+     ]
+    }
+   }
+  },
+  "AccessLogsBucketPolicyE5F75575": {
+   "Type": "AWS::S3::BucketPolicy",
+   "Properties": {
+    "Bucket": {
+     "Ref": "AccessLogsBucket"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "AllowS3ServerAccessLogging",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "logging.s3.amazonaws.com"
+       },
+       "Action": "s3:PutObject",
+       "Resource": {
+        "Fn::Sub": [
+         "${BucketArn}/*",
+         {
+          "BucketArn": {
+           "Fn::GetAtt": [
+            "AccessLogsBucket",
+            "Arn"
+           ]
+          }
+         }
+        ]
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:SourceAccount": {
+          "Ref": "AWS::AccountId"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "AccessLogsBucketEmptyBucketLogGroup0DCAC631": {
+   "Type": "AWS::Logs::LogGroup",
+   "Properties": {
+    "RetentionInDays": 1
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "AccessLogsBucketEmptyBucketFunctionServiceRoleE94DD9CF": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "AccessLogsBucketEmptyBucketFunctionServiceRoleDefaultPolicyA322DA53": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "s3:ListBucket",
+        "s3:ListBucketVersions",
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "AccessLogsBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "${BucketArn}/*",
+          {
+           "BucketArn": {
+            "Fn::GetAtt": [
+             "AccessLogsBucket",
+             "Arn"
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "AccessLogsBucketEmptyBucketFunctionServiceRoleDefaultPolicyA322DA53",
+    "Roles": [
+     {
+      "Ref": "AccessLogsBucketEmptyBucketFunctionServiceRoleE94DD9CF"
+     }
+    ]
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Workshop setup and runtime roles require unscoped resources (pre-creation Knowledge Base and S3 Vectors, Bedrock model invoke, geo/Textract/Translate, and account-wide log retention). Roles are scoped to the ephemeral workshop account and removed with it."
+      }
+     ]
+    }
+   }
+  },
+  "AccessLogsBucketEmptyBucketFunction968F8FF2": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Code": {
+     "ZipFile": "// This function is based on the cfnresponse JS module that is published\n// by CloudFormation. It's an async function that makes coding much easier.\nconst respond = async function(event, context, responseStatus, responseData, physicalResourceId, noEcho) {\n  return new Promise((resolve, reject) => {\n    var responseBody = JSON.stringify({\n        Status: responseStatus,\n        Reason: \"See the details in CloudWatch Log Stream: \" + context.logGroupName + \" \" + context.logStreamName,\n        PhysicalResourceId: physicalResourceId || context.logStreamName,\n        StackId: event.StackId,\n        RequestId: event.RequestId,\n        LogicalResourceId: event.LogicalResourceId,\n        NoEcho: noEcho || false,\n        Data: responseData\n    });\n\n    console.log(\"Response body:\\\\n\", responseBody);\n\n    var https = require(\"https\");\n    var url = require(\"url\");\n\n    var parsedUrl = url.parse(event.ResponseURL);\n    var options = {\n        hostname: parsedUrl.hostname,\n        port: 443,\n        path: parsedUrl.path,\n        method: \"PUT\",\n        headers: {\n            \"content-type\": \"\",\n            \"content-length\": responseBody.length\n        }\n    };\n\n    var request = https.request(options, function(response) {\n        console.log(\"Status code: \" + response.statusCode);\n        console.log(\"Status message: \" + response.statusMessage);\n        resolve();\n    });\n\n    request.on(\"error\", function(error) {\n        console.log(\"respond(..) failed executing https.request(..): \" + error);\n        resolve();\n    });\n\n    request.write(responseBody);\n    request.end();\n  });\n};\nconst {\n  S3Client,\n  ListObjectVersionsCommand,\n  DeleteObjectsCommand,\n} = require('@aws-sdk/client-s3');\n\nexports.handler = async function (event, context) {\n  console.log(JSON.stringify(event, null, 4));\n  const bucketName = event.ResourceProperties.BucketName;\n\n  try {\n    if (event.RequestType === 'Delete') {\n      const s3 = new S3Client({});\n      let keyMarker;\n      let versionIdMarker;\n      let isTruncated = true;\n\n      while (isTruncated) {\n        const result = await s3.send(new ListObjectVersionsCommand({\n          Bucket: bucketName,\n          KeyMarker: keyMarker,\n          VersionIdMarker: versionIdMarker,\n        }));\n\n        const objects = [...(result.Versions || []), ...(result.DeleteMarkers || [])]\n          .map(({ Key, VersionId }) => ({ Key, VersionId }));\n\n        if (objects.length > 0) {\n          await s3.send(new DeleteObjectsCommand({\n            Bucket: bucketName,\n            Delete: { Objects: objects, Quiet: true },\n          }));\n        }\n\n        isTruncated = result.IsTruncated;\n        keyMarker = result.NextKeyMarker;\n        versionIdMarker = result.NextVersionIdMarker;\n      }\n    }\n\n    await respond(event, context, 'SUCCESS', {}, bucketName);\n  } catch (error) {\n    console.error(error);\n    await respond(event, context, 'FAILED', { Error: String(error) }, bucketName);\n  }\n};\n"
+    },
+    "Handler": "index.handler",
+    "LoggingConfig": {
+     "LogGroup": {
+      "Ref": "AccessLogsBucketEmptyBucketLogGroup0DCAC631"
+     }
+    },
+    "Role": {
+     "Fn::GetAtt": [
+      "AccessLogsBucketEmptyBucketFunctionServiceRoleE94DD9CF",
+      "Arn"
+     ]
+    },
+    "Runtime": "nodejs24.x",
+    "Timeout": 300
+   },
+   "DependsOn": [
+    "AccessLogsBucketEmptyBucketFunctionServiceRoleDefaultPolicyA322DA53",
+    "AccessLogsBucketEmptyBucketFunctionServiceRoleE94DD9CF"
+   ]
+  },
+  "AccessLogsBucketEmptyBucketResource11122EEE": {
+   "Type": "AWS::CloudFormation::CustomResource",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "AccessLogsBucketEmptyBucketFunction968F8FF2",
+      "Arn"
+     ]
+    },
+    "BucketName": {
+     "Ref": "AccessLogsBucket"
+    }
+   },
+   "DependsOn": [
+    "AccessLogsBucket"
+   ],
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete"
+  },
+  "BaselineGuardrailVersion": {
+   "Type": "AWS::Bedrock::GuardrailVersion",
+   "Properties": {
+    "Description": "Baseline v1: content filters, PII masking, medical denied topics",
+    "GuardrailIdentifier": {
+     "Fn::GetAtt": [
+      "BaselineGuardrail",
+      "GuardrailId"
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "GuardrailVersionParam0FC74A9D": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/guardrails/guardrail-version",
+    "Type": "String",
+    "Value": {
+     "Fn::GetAtt": [
+      "BaselineGuardrailVersion",
+      "Version"
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "TransactionSearchLogsPolicy": {
+   "Type": "AWS::Logs::ResourcePolicy",
+   "Properties": {
+    "PolicyDocument": {
+     "Fn::Sub": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"TransactionSearchXRayAccess\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"xray.amazonaws.com\"},\"Action\":\"logs:PutLogEvents\",\"Resource\":[\"arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:aws/spans:*\",\"arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/application-signals/data:*\"],\"Condition\":{\"ArnLike\":{\"aws:SourceArn\":\"arn:${AWS::Partition}:xray:${AWS::Region}:${AWS::AccountId}:*\"},\"StringEquals\":{\"aws:SourceAccount\":\"${AWS::AccountId}\"}}}]}"
+    },
+    "PolicyName": "workshop-transaction-search-access"
+   },
+   "Condition": "TransactionSearchOn",
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "TransactionSearchConfig": {
+   "Type": "AWS::XRay::TransactionSearchConfig",
+   "Properties": {
+    "IndexingPercentage": 100
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647",
+    "TransactionSearchLogsPolicy"
+   ],
+   "Condition": "TransactionSearchOn"
+  },
+  "PermissionsBoundary2D0B48CC": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "Description": "Maximum permissions for roles created during the workshop.",
+    "ManagedPolicyName": "workshop-permissions-boundary",
+    "Path": "/",
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "bedrock:*",
+        "bedrock-agentcore:*",
+        "dynamodb:*",
+        "lambda:*",
+        "s3:*",
+        "cloudformation:*",
+        "logs:*",
+        "codebuild:*",
+        "ecr:*",
+        "cognito-idp:*",
+        "xray:*",
+        "ssm:*",
+        "sns:*",
+        "geo-places:*",
+        "geo-routes:*",
+        "textract:*",
+        "translate:*",
+        "comprehend:DetectDominantLanguage",
+        "cloudwatch:*",
+        "events:*",
+        "secretsmanager:*",
+        "kms:Decrypt",
+        "kms:DescribeKey",
+        "kms:GenerateDataKey",
+        "sts:GetCallerIdentity",
+        "iam:Get*",
+        "iam:List*",
+        "iam:TagRole",
+        "iam:UntagRole"
+       ],
+       "Effect": "Allow",
+       "Resource": "*",
+       "Sid": "WorkshopServices"
+      },
+      {
+       "Action": "iam:PassRole",
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":role/AgentCore*"
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":role/workshop-*"
+          ]
+         ]
+        }
+       ],
+       "Sid": "PassOnlyWorkshopRoles"
+      },
+      {
+       "Action": "iam:CreateServiceLinkedRole",
+       "Condition": {
+        "StringEquals": {
+         "iam:AWSServiceName": [
+          "bedrock.amazonaws.com",
+          "bedrock-agentcore.amazonaws.com",
+          "runtime-identity.bedrock-agentcore.amazonaws.com",
+          "lambda.amazonaws.com",
+          "codebuild.amazonaws.com"
+         ]
+        }
+       },
+       "Effect": "Allow",
+       "Resource": "*",
+       "Sid": "WorkshopServiceLinkedRoles"
+      },
+      {
+       "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:UpdateAssumeRolePolicy"
+       ],
+       "Condition": {
+        "StringEquals": {
+         "iam:PermissionsBoundary": {
+          "Fn::Join": [
+           "",
+           [
+            "arn:aws:iam::",
+            {
+             "Ref": "AWS::AccountId"
+            },
+            ":policy/workshop-permissions-boundary"
+           ]
+          ]
+         }
+        }
+       },
+       "Effect": "Allow",
+       "Resource": "*",
+       "Sid": "RoleChangesOnlyWithThisBoundary"
+      },
+      {
+       "Action": [
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":policy/AgentCore*"
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":policy/workshop-team-*"
+          ]
+         ]
+        }
+       ],
+       "Sid": "ManageOwnPolicies"
+      },
+      {
+       "Action": [
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PutRolePermissionsBoundary"
+       ],
+       "Effect": "Deny",
+       "Resource": [
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":policy/workshop-permissions-boundary"
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":policy/workshop-agent-runtime-policy"
+          ]
+         ]
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           "arn:aws:iam::",
+           {
+            "Ref": "AWS::AccountId"
+           },
+           ":role/*"
+          ]
+         ]
+        }
+       ],
+       "Sid": "ProtectBoundaryAndSharedPolicies"
+      }
+     ],
+     "Version": "2012-10-17"
+    }
+   },
+   "Metadata": {
+    "checkov": {
+     "skip": [
+      {
+       "id": "CKV_AWS_107",
+       "comment": "Permissions boundary: it sets the maximum permissions a workshop-created role can ever have and grants nothing by itself. IAM role changes are only allowed on roles that carry this same boundary, sts:AssumeRole is excluded, PassRole is limited to AgentCore*/workshop-* roles, and the boundary and shared policies are protected by explicit Deny."
+      },
+      {
+       "id": "CKV_AWS_108",
+       "comment": "Permissions boundary: it sets the maximum permissions a workshop-created role can ever have and grants nothing by itself. IAM role changes are only allowed on roles that carry this same boundary, sts:AssumeRole is excluded, PassRole is limited to AgentCore*/workshop-* roles, and the boundary and shared policies are protected by explicit Deny."
+      },
+      {
+       "id": "CKV_AWS_109",
+       "comment": "Permissions boundary: it sets the maximum permissions a workshop-created role can ever have and grants nothing by itself. IAM role changes are only allowed on roles that carry this same boundary, sts:AssumeRole is excluded, PassRole is limited to AgentCore*/workshop-* roles, and the boundary and shared policies are protected by explicit Deny."
+      },
+      {
+       "id": "CKV_AWS_110",
+       "comment": "Permissions boundary: it sets the maximum permissions a workshop-created role can ever have and grants nothing by itself. IAM role changes are only allowed on roles that carry this same boundary, sts:AssumeRole is excluded, PassRole is limited to AgentCore*/workshop-* roles, and the boundary and shared policies are protected by explicit Deny."
+      },
+      {
+       "id": "CKV_AWS_111",
+       "comment": "Permissions boundary: it sets the maximum permissions a workshop-created role can ever have and grants nothing by itself. IAM role changes are only allowed on roles that carry this same boundary, sts:AssumeRole is excluded, PassRole is limited to AgentCore*/workshop-* roles, and the boundary and shared policies are protected by explicit Deny."
+      }
+     ]
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  },
+  "PermissionsBoundaryArnParam950A019E": {
+   "Type": "AWS::SSM::Parameter",
+   "Properties": {
+    "Name": "/app/workshop/iam/permissions-boundary-arn",
+    "Type": "String",
+    "Value": {
+     "Ref": "PermissionsBoundary2D0B48CC"
+    }
+   },
+   "DependsOn": [
+    "AssetBootstrapBootstrapResourceFDAA1647"
+   ]
+  }
+ },
+ "Outputs": {
+  "WorkshopLambdaRoleArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "WorkshopLambdaRole971706B7",
+     "Arn"
+    ]
+   }
+  },
+  "BaselineGuardrailId": {
+   "Value": {
+    "Fn::GetAtt": [
+     "BaselineGuardrail",
+     "GuardrailId"
+    ]
+   }
+  }
+ },
+ "Conditions": {
+  "TransactionSearchOn": {
+   "Fn::Equals": [
+    {
+     "Ref": "EnableTransactionSearch"
+    },
+    "true"
+   ]
+  }
+ }
+}

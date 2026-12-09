@@ -1,0 +1,6 @@
+[
+  {"traveler_id": "TRV-01", "name": "Alex Sample", "home_airport": "DXB", "preferred_currency": "USD", "seat_preference": "aisle", "cabin_policy": "economy", "hotel_cap_per_night": 250, "loyalty": "Gulf Horizon Air Horizon Miles (Silver)"},
+  {"traveler_id": "TRV-02", "name": "Jordan Example", "home_airport": "LHR", "preferred_currency": "GBP", "seat_preference": "window", "cabin_policy": "business_over_6h", "hotel_cap_per_night": 220, "loyalty": "Atlas Airways Atlas Club (Gold)"},
+  {"traveler_id": "TRV-03", "name": "Sam Placeholder", "home_airport": "RUH", "preferred_currency": "SAR", "seat_preference": "aisle", "cabin_policy": "economy", "hotel_cap_per_night": 900, "loyalty": "Lionstar Pride Rewards (Blue)"},
+  {"traveler_id": "TRV-04", "name": "Riley Testcase", "home_airport": "SIN", "preferred_currency": "SGD", "seat_preference": "window", "cabin_policy": "business_over_6h", "hotel_cap_per_night": 400, "loyalty": "Meridian Pacific Voyager (Platinum)"}
+]
