@@ -1,0 +1,11 @@
+.env
+.env.*
+agentcore/.env.local
+cognito_config.json
+*.pem
+*.zip
+.venv/
+__pycache__/
+cdk.out/
+.aws/
+**/credentials
