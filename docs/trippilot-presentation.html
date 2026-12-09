@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TripPilot · Hackathon presentation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400;600&display=swap">
+<style>
+  :root { --navy:#142C46; --teal:#0D9488; --gray:#F3F5F9; --amber:#D97706; --ink:#1E293B; --soft:#64748B; --line:#D5DCE6; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; background:#0B1A2B; font-family:Inter, Segoe UI, Arial, sans-serif; color:var(--ink); }
+  .stage { position:fixed; inset:0; display:grid; place-items:center; }
+  .slide { position:absolute; width:1600px; height:900px; transform-origin:center; background:var(--gray); border-radius:12px;
+           padding:80px 96px; display:none; flex-direction:column; overflow:hidden; }
+  .slide.on { display:flex; animation:in .45s ease both; }
+  @keyframes in { from { opacity:0; transform:var(--scale) translateY(14px); } to { opacity:1; transform:var(--scale); } }
+  .slide.dark { background:var(--navy); color:#fff; }
+  h1,h2,h3 { font-family:'Space Grotesk', Arial, sans-serif; color:var(--navy); }
+  .dark h1,.dark h2,.dark h3 { color:#fff; }
+  h1 { font-size:88px; line-height:1.02; letter-spacing:-1px; }
+  h2 { font-size:52px; line-height:1.1; margin-bottom:36px; }
+  h3 { font-size:26px; margin-bottom:10px; }
+  .eyebrow { font:700 18px Inter; letter-spacing:2px; text-transform:uppercase; color:var(--teal); margin-bottom:18px; }
+  p, li { font-size:24px; line-height:1.5; color:#334155; }
+  .dark p, .dark li { color:#BFD0E0; }
+  .lead { font-size:30px; color:var(--soft); max-width:1150px; }
+  .grid { display:grid; gap:24px; }
+  .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:repeat(3,1fr); } .g4 { grid-template-columns:repeat(4,1fr); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:26px 28px; box-shadow:0 6px 18px rgba(20,44,70,.06); }
+  .card p { font-size:20px; }
+  .card.rec { border:2px solid var(--teal); }
+  .dark .card { background:#1B3A5A; border-color:#2A4E73; } .dark .card p { color:#BFD0E0; }
+  .pill { display:inline-block; padding:6px 14px; border-radius:999px; font:700 15px Inter; }
+  .pill.t { background:#CCFBF1; color:#0F766E; } .pill.a { background:#FEF3C7; color:#B45309; } .pill.n { background:#E2E8F0; color:var(--navy); }
+  .big { font:700 64px 'Space Grotesk'; color:var(--navy); } .dark .big { color:#5EEAD4; }
+  .muted { color:var(--soft); font-size:18px; }
+  table { width:100%; border-collapse:collapse; font-size:20px; }
+  th { text-align:left; font:700 15px Inter; letter-spacing:1px; text-transform:uppercase; color:var(--soft); padding:10px 14px; border-bottom:2px solid var(--line); }
+  td { padding:12px 14px; border-bottom:1px solid var(--line); color:#334155; vertical-align:top; }
+  td code, p code { font:600 18px 'JetBrains Mono', Consolas, monospace; color:var(--navy); background:#E8EEF5; padding:2px 8px; border-radius:6px; }
+  .steps { display:grid; grid-template-columns:repeat(4,1fr); gap:20px; }
+  .step { background:#fff; border-radius:16px; padding:22px; border-top:6px solid var(--teal); }
+  .step b { font:700 40px 'Space Grotesk'; color:var(--teal); display:block; }
+  .step p { font-size:20px; }
+  .step.warn { border-top-color:var(--amber); } .step.warn b { color:var(--amber); }
+  .foot { position:absolute; left:96px; right:96px; bottom:36px; display:flex; justify-content:space-between; font-size:16px; color:var(--soft); }
+  .dark .foot { color:#7F9AB5; }
+  .flow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .flow span { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 18px; font:600 20px Inter; color:var(--navy); }
+  .flow i { color:var(--teal); font-style:normal; font-size:28px; }
+  ul.tick { list-style:none; padding:0; } ul.tick li { padding-left:36px; position:relative; margin-bottom:10px; }
+  ul.tick li::before { content:"✓"; position:absolute; left:0; color:var(--teal); font-weight:700; }
+  ul.warn li::before { content:"!"; color:var(--amber); }
+  pre { background:#0B1A2B; color:#D1FAE5; border-radius:14px; padding:24px 28px; font:18px/1.6 Consolas, monospace; white-space:pre-wrap; }
+  .nav { position:fixed; bottom:16px; right:24px; color:#7F9AB5; font:14px Inter; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+<!-- 1 -->
+<section class="slide dark">
+  <div class="eyebrow" style="color:#5EEAD4">AWS AgentCore Hackathon · Track: TripPilot</div>
+  <h1>TripPilot</h1>
+  <p class="lead" style="color:#BFD0E0;margin-top:24px">A disruption-aware AI travel agent for business trips. It plans, compares and books trips, and when a flight is cancelled it recovers the trip. Nothing is charged until the traveler approves in the app.</p>
+  <div style="margin-top:auto;display:flex;gap:12px">
+    <span class="pill t">Amazon Bedrock AgentCore</span><span class="pill t">Strands Agents</span><span class="pill t">Claude Sonnet 5.5</span><span class="pill a">Synthetic data · indicative FX</span>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="eyebrow">The problem</div>
+  <h2>Booking a trip is easy. Fixing one when it breaks is not.</h2>
+  <div class="grid g3" style="margin-top:20px">
+    <div class="card"><div class="big">3+</div><h3>Tools to compare</h3><p>Flights, hotels, policy and budget sit in different places. The cheapest fare is rarely the best value once cancellation risk is counted.</p></div>
+    <div class="card"><div class="big">0</div><h3>Visibility into risk</h3><p>Travelers can’t see how much they would lose if plans change, which is their refundable amount and cancellation exposure.</p></div>
+    <div class="card"><div class="big">🕑</div><h3>Disruption = chaos</h3><p>When a flight is cancelled, someone has to find a replacement, keep the hotel, check the policy and get approval, all under time pressure.</p></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="eyebrow">Demo journey · TRV-01 · DXB → LHR</div>
+  <h2>One conversation, from the request to the recovered trip</h2>
+  <div class="steps">
+    <div class="step"><b>1</b><p>Natural-language request: London meeting, 14–17 March, 2,000 USD budget</p></div>
+    <div class="step"><b>2</b><p><code>optimize_itinerary</code> scores every flight × hotel combination</p></div>
+    <div class="step"><b>3</b><p>Cheapest · balanced · flexible, each with refundable amount and exposure</p></div>
+    <div class="step"><b>4</b><p><code>hold_booking</code>: 24 h hold, nothing charged</p></div>
+    <div class="step"><b>5</b><p>App approval → <code>confirm_booking</code></p></div>
+    <div class="step warn"><b>6</b><p>Simulated airline cancellation (clearly labelled)</p></div>
+    <div class="step"><b>7</b><p><code>get_disruption_event</code> + policy → replacement flights, hotel kept</p></div>
+    <div class="step"><b>8</b><p>App approval → <code>execute_rebooking</code> → trip recovered</p></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide" style="padding:48px 64px">
+  <div class="eyebrow">Architecture</div>
+  <img src="architecture-simple.png" alt="TripPilot architecture: traveler and web app, AgentCore agent with Claude, memory and identity, MCP gateway, Lambda travel tools, DynamoDB, Knowledge Base and S3" style="width:100%;height:720px;object-fit:contain">
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <div class="eyebrow">What we built on top of the starter</div>
+  <h2>A deterministic engine under the agent</h2>
+  <p class="lead" style="margin-bottom:28px">The model decides <i>what</i> to do. Pure-Python modules compute every price, refund and risk number, so they are exact, repeatable and unit-tested.</p>
+  <div class="grid g4">
+    <div class="card"><h3>money</h3><p>Decimal arithmetic, half-up cents, indicative FX table</p></div>
+    <div class="card"><h3>pricing</h3><p>Fares per date, cabin and passenger count; hotel stays, free-cancel deadlines</p></div>
+    <div class="card"><h3>policy</h3><p>Cabin rule, nightly hotel cap, trip budget usage</p></div>
+    <div class="card rec"><h3>optimizer</h3><p>Every flight × hotel scored; expected cost across proceed / cancel / change scenarios</p></div>
+    <div class="card"><h3>refunds</h3><p>Refund preview by rule: fare, hotel deadline, airline-cancelled</p></div>
+    <div class="card"><h3>disruption</h3><p>Synthetic cancellation, replacements that keep the hotel</p></div>
+    <div class="card rec"><h3>approvals</h3><p>HMAC-signed, 10 min, single-use, bound to the amount</p></div>
+    <div class="card"><h3>bookings</h3><p>Versioned, conditional writes with an audit history</p></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="eyebrow">Tools exposed through the AgentCore Gateway (MCP)</div>
+  <h2>13 tools, 4 of them new</h2>
+  <table>
+    <tr><th>Group</th><th>Tool</th><th>What it does</th></tr>
+    <tr><td><span class="pill n">Starter</span></td><td><code>search_flights</code> <code>search_hotels</code></td><td>Live inventory from DynamoDB, priced in the traveler’s currency</td></tr>
+    <tr><td><span class="pill n">Starter</span></td><td><code>get_traveler_profile</code> <code>convert_currency</code></td><td>Cabin policy, hotel cap, preferred currency; indicative FX</td></tr>
+    <tr><td><span class="pill n">Starter</span></td><td><code>hold_booking</code> <code>get_booking</code></td><td>24 h hold with policy flags, budget usage, refundable amount and exposure</td></tr>
+    <tr><td><span class="pill n">Starter</span></td><td><code>search_travel_policies</code></td><td>Knowledge Base retrieval over corporate policy, fare rules and disruption rules</td></tr>
+    <tr><td><span class="pill a">Approval-gated</span></td><td><code>confirm_booking</code> <code>cancel_booking</code></td><td>Now require a verified <code>approval_id</code> for this exact operation and amount</td></tr>
+    <tr><td><span class="pill t">New</span></td><td><code>optimize_itinerary</code></td><td>Cheapest / balanced / flexible with expected cost and reasons</td></tr>
+    <tr><td><span class="pill t">New</span></td><td><code>preview_refund</code></td><td>What comes back and what is lost if cancelled now</td></tr>
+    <tr><td><span class="pill t">New</span></td><td><code>get_disruption_event</code></td><td>Event + ranked replacement flights + financial impact</td></tr>
+    <tr><td><span class="pill t">New</span></td><td><code>execute_rebooking</code></td><td>Approval-gated swap at the protected price, hotel kept</td></tr>
+  </table>
+</section>
+
+<!-- 7 -->
+<section class="slide dark">
+  <div class="eyebrow" style="color:#5EEAD4">A robust agent design</div>
+  <h2>The agent can’t spend money on its own</h2>
+  <div class="grid g2">
+    <div>
+      <ul class="tick">
+        <li>Approvals are created <b>only by the web app</b> when the traveler clicks Approve. No tool can create one.</li>
+        <li>Each approval is <b>signed (HMAC)</b> and bound to the operation, the booking, the amount and a digest of the details.</li>
+        <li>Valid for <b>10 minutes</b> and usable <b>once</b> (conditional DynamoDB update).</li>
+        <li>Bookings use <b>version checks</b>, so a double confirm or a race fails safely.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Rejected by design</h3>
+      <p><code>APPROVAL_NOT_FOUND</code> · <code>APPROVAL_INVALID</code><br><code>APPROVAL_WRONG_OPERATION</code> · <code>APPROVAL_WRONG_BOOKING</code><br><code>APPROVAL_AMOUNT_MISMATCH</code> · <code>APPROVAL_EXPIRED</code><br><code>APPROVAL_ALREADY_USED</code> · <code>ALREADY_CONFIRMED</code><br><code>HOLD_EXPIRED</code> · <code>INSUFFICIENT_INVENTORY</code></p>
+      <p class="muted" style="margin-top:14px;color:#7F9AB5">Grounding rule: every price the agent quotes comes from a tool result.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="eyebrow">Performance and cost</div>
+  <h2>Prompt caching on every model call</h2>
+  <div class="grid g2" style="align-items:start">
+    <div>
+      <p>Strands <code>CacheConfig(strategy="auto")</code> places Bedrock cache points after the tool list, after the system prompt and at the end of the conversation history.</p>
+      <p style="margin-top:18px">An agent turn calls the model several times (plan → tool → tool → answer). Caching lets every call after the first reuse the large stable prefix: 13 tool schemas plus the policy-heavy system prompt.</p>
+      <p class="muted" style="margin-top:18px">Cache read and write tokens are returned per turn and shown in the UI’s agent activity.</p>
+    </div>
+    <div class="grid" style="gap:18px">
+      <div class="card rec"><div class="big">16,990</div><p>input tokens read from cache in one live “hold” turn</p></div>
+      <div class="card"><div class="big" style="font-size:44px">6</div><p>uncached input tokens in the same turn</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="eyebrow">Itinerary optimization · live tool output</div>
+  <h2>Cheapest isn’t always best</h2>
+  <div class="grid g3">
+    <div class="card"><span class="pill n">Cheapest</span><div class="big" style="margin-top:12px">959.85</div><p>USD · LS 433 + Fleet Lane<br>Lowest price, non-refundable hotel</p></div>
+    <div class="card rec"><span class="pill t">Balanced · recommended</span><div class="big" style="margin-top:12px">1,173.21</div><p>USD · LS 433 + Thameside<br>Lowest <b>expected cost</b> (1,100.16) across scenarios</p></div>
+    <div class="card"><span class="pill n">Flexible</span><div class="big" style="margin-top:12px">1,562.60</div><p>USD · AT 215 + Thameside<br>Cancellation exposure <b>0</b></p></div>
+  </div>
+  <p class="muted" style="margin-top:28px">Expected cost = 55% trip proceeds · 15% cancelled · 30% changed. Policy (economy, 250 USD/night cap) and the 2,000 USD budget are checked for every combination.</p>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="eyebrow">Modern, bilingual UI</div>
+  <h2>Three views, every number from a real tool call</h2>
+  <div class="grid g3">
+    <div class="card"><h3>Travel workspace</h3><p>Chat, itinerary card, total price, budget bar, policy status, hold countdown</p></div>
+    <div class="card"><h3>Compare options</h3><p>Three profiles with refundable-vs-exposure bars, plus a ranked table of alternatives</p></div>
+    <div class="card"><h3>Disruption recovery</h3><p>Synthetic event banner, replacement flights, financial impact, recovered booking and its history</p></div>
+  </div>
+  <div class="grid g3" style="margin-top:24px">
+    <div class="card"><h3>EN / عربي</h3><p>One click switches the language and right-to-left layout</p></div>
+    <div class="card"><h3>Agent activity</h3><p>One plain sentence per tool execution, plus cache hits</p></div>
+    <div class="card"><h3>Approve modal</h3><p>Shows the exact amount and items before the app signs the approval</p></div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="eyebrow">Disruption recovery</div>
+  <h2>Flight cancelled → recovered in two clicks</h2>
+  <div class="flow" style="margin-bottom:36px">
+    <span>⚠ Simulate cancellation</span><i>→</i><span>get_disruption_event</span><i>→</i><span>search_travel_policies</span><i>→</i><span>Approve rebooking</span><i>→</i><span>execute_rebooking</span>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Ranked replacements</h3><p>Same route and cabin, ranked to keep the existing hotel with no lost nights. Each option shows seats left and whether it is refundable.</p></div>
+    <div class="card rec"><h3>Financial impact</h3><p>Airline-caused, so the fare difference and change fee are waived: <b>net additional expense 0.00</b>. Exposure before and after, unused hotel value and the refund alternative are all shown.</p></div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <div class="eyebrow">Honest limitations</div>
+  <h2>What is simulated or simplified</h2>
+  <div class="grid g2">
+    <ul class="tick warn">
+      <li>Inventory, travelers and disruptions are synthetic</li>
+      <li>FX rates are indicative, not live</li>
+      <li>No time zones in the data: arrival is matched by date</li>
+      <li>One flight and one hotel per booking; no partial cancellation</li>
+    </ul>
+    <ul class="tick warn">
+      <li>Holds don’t decrement seats or rooms</li>
+      <li>The trip budget is a request parameter (no budget field in the data)</li>
+      <li>The web app runs locally: the workshop account blocks public Lambda URLs, API Gateway and CloudFront</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="slide dark">
+  <div class="eyebrow" style="color:#5EEAD4">Run it</div>
+  <h2>Live demo</h2>
+<pre># AWS credentials for the team account in this shell, then:
+python AgentCoreProject/web/serve_local.py
+# open http://127.0.0.1:8765</pre>
+  <p style="margin-top:28px">Deployed in us-west-2: AgentCore Runtime <b>TripPilotAgent</b>, Gateway with 13 tools, Memory, Lambda tools, DynamoDB tables with approvals, SSM parameters.</p>
+  <h1 style="margin-top:auto;font-size:64px">Thank you</h1>
+</section>
+
+</div>
+<div class="nav" id="nav"></div>
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+  function fit() { const s = Math.min(innerWidth / 1640, innerHeight / 940); document.documentElement.style.setProperty("--scale", `scale(${s})`); slides.forEach(el => el.style.transform = `scale(${s})`); }
+  function show() { slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    slides.forEach((s, k) => { if (!s.querySelector(".foot") && k > 0) s.insertAdjacentHTML("beforeend", `<div class="foot"><span>TripPilot</span><span>${k + 1} / ${slides.length}</span></div>`); });
+    document.getElementById("nav").textContent = "← → to navigate · F for full screen"; history.replaceState(null, "", "#" + (i + 1)); }
+  addEventListener("keydown", e => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) i = Math.min(slides.length - 1, i + 1);
+    else if (["ArrowLeft", "PageUp"].includes(e.key)) i = Math.max(0, i - 1);
+    else if (e.key === "f") document.documentElement.requestFullscreen?.();
+    else return;
+    e.preventDefault(); show(); });
+  addEventListener("click", e => { if (e.clientX > innerWidth / 2) i = Math.min(slides.length - 1, i + 1); else i = Math.max(0, i - 1); show(); });
+  addEventListener("resize", fit); fit(); show();
+</script>
+</body>
+</html>
